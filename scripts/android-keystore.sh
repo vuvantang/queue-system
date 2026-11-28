@@ -29,9 +29,17 @@ if [ -e "$KEYSTORE" ]; then
 fi
 
 if [ -z "${KEYSTORE_PASSWORD:-}" ]; then
-  read -r -s -p "Mật khẩu keystore (>= 6 ký tự): " KEYSTORE_PASSWORD
+  # Read from the controlling terminal, not stdin: stdout is usually piped into
+  # `gh secret set -f`, and some runners give the script no usable stdin at all.
+  # Without a terminal, fail fast instead of waiting forever.
+  if ! { : </dev/tty; } 2>/dev/null; then
+    echo "Lỗi: không có terminal để nhập mật khẩu. Hãy chạy script trong một cửa sổ Terminal thật" >&2
+    echo "      (không qua công cụ không có TTY), hoặc đặt biến môi trường KEYSTORE_PASSWORD." >&2
+    exit 1
+  fi
+  read -r -s -p "Mật khẩu keystore (>= 6 ký tự): " KEYSTORE_PASSWORD </dev/tty
   echo >&2
-  read -r -s -p "Nhập lại mật khẩu: " CONFIRM
+  read -r -s -p "Nhập lại mật khẩu: " CONFIRM </dev/tty
   echo >&2
   if [ "$KEYSTORE_PASSWORD" != "$CONFIRM" ]; then
     echo "Lỗi: mật khẩu không khớp." >&2

@@ -372,7 +372,21 @@ Kiosk và Counter hỗ trợ tự động cập nhật khi có phiên bản mớ
 
 ## CI/CD
 
-Pipeline GitHub Actions tự động chạy khi push tag `v*`:
+### CI (`.github/workflows/ci.yml`)
+
+Chạy khi push lên nhánh `dev` và khi tạo pull request:
+
+- **`test`** — test + type check Server, Kiosk, Admin; `cargo test` cho Kiosk; build Docker image server.
+- **`windows`** — build Kiosk + Counter NSIS installer. Khi push lên `dev` tải lên artifact `kiosk-windows-nsis` và `counter-windows-nsis` (giữ 14 ngày).
+- **`android`** — build APK tablet cho Kiosk, chỉ kiến trúc **x86 + x86_64** (APK này không cài được trên tablet ARM).
+  - Push lên `dev`: APK được ký và tải lên artifact `kiosk-tablet-apk`.
+  - Pull request: chỉ build kiểm tra (không ký), không dùng secrets.
+  - Job `android` khi push lên `dev` và job release khi push tag `v*` sẽ **FAIL** cho đến khi đã thêm đủ 4 secret `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (xem mục thiết lập ký APK bên dưới).
+  - APK build từ nhánh `dev` giữ `versionCode` của phiên bản 0.1.0: các APK `dev` cài đè lên nhau được, nhưng không cài đè được lên APK release (cần gỡ app trước).
+
+### Release (tag `v*`)
+
+Pipeline `release.yml` chạy khi push tag `v*`:
 
 ```bash
 # Tạo phiên bản mới
@@ -383,7 +397,49 @@ git push origin v1.1.0
 Pipeline sẽ:
 1. Build Docker image server → push lên `ghcr.io`
 2. Build Kiosk + Counter Windows installer (NSIS)
-3. Tạo GitHub Release với file cài đặt + update manifest
+3. Build APK tablet Kiosk đã ký → đính kèm `kiosk-tablet-<version>.apk` vào release
+4. Tạo GitHub Release với file cài đặt + update manifest
+
+### Thiết lập ký APK Android (một lần)
+
+Keystore dùng để ký APK tablet. Chạy một lần trên máy local:
+
+```bash
+scripts/android-keystore.sh          # hỏi mật khẩu tương tác (không để mật khẩu trên dòng lệnh)
+scripts/android-keystore.sh <out-dir> # hoặc chọn thư mục đích (phải nằm ngoài repo)
+```
+
+Mặc định keystore được tạo trong `~/.bamso-keys/` (quyền 700); script từ chối thư mục nằm trong git worktree. Hãy sao lưu thư mục này. Script tạo file `bamso-kiosk.jks` (alias `bamso-kiosk`) và in ra 4 dòng để thêm vào **GitHub repository secrets** (Settings → Secrets and variables → Actions):
+
+| Secret | Nội dung |
+|--------|----------|
+| `ANDROID_KEYSTORE_BASE64` | Keystore mã hóa base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | Mật khẩu keystore |
+| `ANDROID_KEY_ALIAS` | Alias của key |
+| `ANDROID_KEY_PASSWORD` | Mật khẩu của key |
+
+> **Quan trọng:** sao lưu `bamso-kiosk.jks` và mật khẩu ở nơi an toàn. Mất keystore nghĩa là tablet đã cài không thể nhận bản cập nhật qua APK mới; phải gỡ app (mất cài đặt) rồi cài lại.
+> Không bao giờ commit keystore hoặc `key.properties` lên repository.
+
+### Build APK ký trên máy local
+
+Tạo file `apps/kiosk/src-tauri/gen/android/key.properties`:
+
+```properties
+storeFile=/đường/dẫn/tuyệt/đối/bamso-kiosk.jks
+storePassword=...
+keyAlias=bamso-kiosk
+keyPassword=...
+```
+
+Sau đó build:
+
+```bash
+cd apps/kiosk
+npx tauri android build --apk --target i686 x86_64
+```
+
+Nếu không có `key.properties`, APK sẽ không được ký. Gradle cũng đọc các biến môi trường `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (ưu tiên hơn `key.properties`; CI dùng cách này). Cấu hình thiếu một giá trị sẽ làm build lỗi.
 
 ## Cấu trúc thư mục
 

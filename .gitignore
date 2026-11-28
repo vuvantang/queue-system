@@ -8,6 +8,10 @@ dist/
 .env.*
 *.key
 *.pem
+# Android signing material - never commit
+*.jks
+*.keystore
+key.properties
 .DS_Store
 
 # Server runtime data (SQLite DB, generated .jwt-secret)

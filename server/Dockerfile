@@ -1,8 +1,9 @@
-# Base image pinned by digest (node:24.22.3-alpine, multi-arch index digest resolved
-# 2026-11-28 via `docker buildx imagetools inspect`). 24.22.3 is the Node.js
-# November 2026 security release (llhttp/undici updates, HTTP/2 + TLS fixes).
+# Base image pinned by digest (node:26.13.1-alpine, multi-arch index digest resolved
+# 2026-11-28 via `docker buildx imagetools inspect`). Node.js 26 is the current LTS
+# line; 26.13.1 includes the November 2026 security release (llhttp/undici updates,
+# HTTP/2 + TLS fixes).
 # Bump the digest deliberately (e.g. via Dependabot/Renovate) to pick up security fixes.
-ARG NODE_IMAGE=node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+ARG NODE_IMAGE=node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 
 # Stage 1: Build
 FROM ${NODE_IMAGE} AS builder

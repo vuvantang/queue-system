@@ -80,6 +80,10 @@ const settingsPrintStation = document.getElementById('settings-print-station') a
 const settingsRelayError = document.getElementById('settings-relay-error')!;
 const settingsTargetStation = document.getElementById('settings-target-station') as HTMLInputElement;
 const settingsTargetError = document.getElementById('settings-target-error')!;
+const settingsTargetWarning = document.getElementById('settings-target-warning')!;
+const updateTargetWarning = () =>
+  settingsTargetWarning.classList.toggle('hidden', settingsTargetStation.value.trim() !== '');
+settingsTargetStation.addEventListener('input', updateTargetWarning);
 const settingsAnnounceEnabled = document.getElementById('settings-announce-enabled') as HTMLInputElement;
 const settingsTestTts = document.getElementById('settings-test-tts') as HTMLInputElement;
 const settingsTestDing = document.getElementById('settings-test-ding')!;
@@ -524,6 +528,7 @@ async function openSettings() {
 
   if (mobile) {
     settingsTargetStation.value = localStorage.getItem('kiosk_target_station') || '';
+    updateTargetWarning();
     settingsTargetError.classList.add('hidden');
     return;
   }
@@ -708,7 +713,11 @@ settingsSaveBtn.addEventListener('click', async () => {
   // Empty station = fall back to the hostname default; only persist an override
   const rawStation = settingsPrintStation.value.trim();
   if (rawStation === '') {
-    localStorage.removeItem('kiosk_print_station');
+    if (settingsRelayPrint.checked) {
+      localStorage.setItem('kiosk_print_station', stationFromHostname(machineHostname));
+    } else {
+      localStorage.removeItem('kiosk_print_station');
+    }
   } else {
     const station = normalizeStation(rawStation);
     if (station === null) {
@@ -716,7 +725,7 @@ settingsSaveBtn.addEventListener('click', async () => {
       settingsRelayError.classList.remove('hidden');
       return;
     }
-    if (station === stationFromHostname(machineHostname)) {
+    if (station === stationFromHostname(machineHostname) && !settingsRelayPrint.checked) {
       localStorage.removeItem('kiosk_print_station');
     } else {
       localStorage.setItem('kiosk_print_station', station);

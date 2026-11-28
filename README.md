@@ -381,6 +381,8 @@ Chạy khi push lên nhánh `dev` và khi tạo pull request:
 - **`android`** — build APK tablet cho Kiosk, chỉ kiến trúc **x86 + x86_64** (APK này không cài được trên tablet ARM).
   - Push lên `dev`: APK được ký và tải lên artifact `kiosk-tablet-apk`.
   - Pull request: chỉ build kiểm tra (không ký), không dùng secrets.
+  - Job `android` khi push lên `dev` và job release khi push tag `v*` sẽ **FAIL** cho đến khi đã thêm đủ 4 secret `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (xem mục thiết lập ký APK bên dưới).
+  - APK build từ nhánh `dev` giữ `versionCode` của phiên bản 0.1.0: các APK `dev` cài đè lên nhau được, nhưng không cài đè được lên APK release (cần gỡ app trước).
 
 ### Release (tag `v*`)
 
@@ -403,12 +405,11 @@ Pipeline sẽ:
 Keystore dùng để ký APK tablet. Chạy một lần trên máy local:
 
 ```bash
-scripts/android-keystore.sh
-# hoặc đặt thư mục đích và mật khẩu trước:
-KEYSTORE_PASSWORD=... scripts/android-keystore.sh <out-dir>
+scripts/android-keystore.sh          # hỏi mật khẩu tương tác (không để mật khẩu trên dòng lệnh)
+scripts/android-keystore.sh <out-dir> # hoặc chọn thư mục đích (phải nằm ngoài repo)
 ```
 
-Script tạo file `bamso-kiosk.jks` (alias `bamso-kiosk`) và in ra 4 dòng để thêm vào **GitHub repository secrets** (Settings → Secrets and variables → Actions):
+Mặc định keystore được tạo trong `~/.bamso-keys/` (quyền 700); script từ chối thư mục nằm trong git worktree. Hãy sao lưu thư mục này. Script tạo file `bamso-kiosk.jks` (alias `bamso-kiosk`) và in ra 4 dòng để thêm vào **GitHub repository secrets** (Settings → Secrets and variables → Actions):
 
 | Secret | Nội dung |
 |--------|----------|
@@ -438,7 +439,7 @@ cd apps/kiosk
 npx tauri android build --apk --target i686 x86_64
 ```
 
-Nếu không có `key.properties`, APK sẽ không được ký.
+Nếu không có `key.properties`, APK sẽ không được ký. Gradle cũng đọc các biến môi trường `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (ưu tiên hơn `key.properties`; CI dùng cách này). Cấu hình thiếu một giá trị sẽ làm build lỗi.
 
 ## Cấu trúc thư mục
 

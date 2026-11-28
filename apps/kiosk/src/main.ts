@@ -6,6 +6,7 @@ import '@fontsource/be-vietnam-pro/800.css';
 import './style.css';
 import { initLogger, log } from './logger';
 import { checkForUpdates } from './updater';
+import { isMobile } from './platform';
 import {
   getServerUrl,
   setServerUrl,
@@ -77,6 +78,8 @@ const settingsAutoPrint = document.getElementById('settings-auto-print') as HTML
 const settingsRelayPrint = document.getElementById('settings-relay-print') as HTMLInputElement;
 const settingsPrintStation = document.getElementById('settings-print-station') as HTMLInputElement;
 const settingsRelayError = document.getElementById('settings-relay-error')!;
+const settingsTargetStation = document.getElementById('settings-target-station') as HTMLInputElement;
+const settingsTargetError = document.getElementById('settings-target-error')!;
 const settingsAnnounceEnabled = document.getElementById('settings-announce-enabled') as HTMLInputElement;
 const settingsTestTts = document.getElementById('settings-test-tts') as HTMLInputElement;
 const settingsTestDing = document.getElementById('settings-test-ding')!;
@@ -150,8 +153,12 @@ function showScreen(screen: 'login' | 'area' | 'kiosk') {
 
 // ─── Init ───
 
+let mobile = false;
+
 async function init() {
   await initLogger();
+  mobile = await isMobile();
+  if (mobile) document.documentElement.classList.add('is-mobile');
   log.info('Kiosk app starting');
 
   updateClock();
@@ -185,7 +192,7 @@ async function init() {
   }
 
   // Kiểm tra cập nhật tự động (silent)
-  checkForUpdates(true);
+  if (!mobile) checkForUpdates(true);
 
   // Tự động khôi phục phiên từ server URL + khu vực đã lưu (không cần token:
   // kiosk chỉ dùng các API công khai)
@@ -372,6 +379,7 @@ async function startKiosk() {
   });
   socket.on('ticket:created', () => updateStats());
   socket.on('ticket:print', (evt: any) => {
+    if (mobile) return;
     const myStation = normalizeStation(localStorage.getItem('kiosk_print_station')) ?? stationFromHostname(machineHostname);
     const enabled = localStorage.getItem('kiosk_relay_print') === 'true';
     if (relayFilter.accept(evt, myStation, enabled)) {
@@ -380,17 +388,19 @@ async function startKiosk() {
     }
   });
   socket.on('ticket:called', (data: any) => {
-    log.info('Socket ticket:called: ' + data.ticket.ticket_number + ' -> ' + data.counter.name);
     updateStats();
+    if (mobile) return;
+    log.info('Socket ticket:called: ' + data.ticket.ticket_number + ' -> ' + data.counter.name);
     queueAnnouncement(data.ticket.ticket_number, data.counter.name, data.serviceTypeName || '', data.announceTemplate || '');
   });
   socket.on('ticket:recalled', (data: any) => {
+    if (mobile) return;
     queueAnnouncement(data.ticket.ticket_number, data.counter.name, data.serviceTypeName || '', data.announceTemplate || '');
   });
   socket.on('ticket:completed', () => updateStats());
   socket.on('ticket:skipped', () => updateStats());
 
-  tryOpenTV();
+  if (!mobile) tryOpenTV();
 }
 
 // Resolve a server-relative path (e.g. "/uploads/logo.png") and keep it on the server origin
@@ -512,6 +522,12 @@ function setPrinterPlaceholder(text: string) {
 async function openSettings() {
   openOverlay(settingsOverlay);
 
+  if (mobile) {
+    settingsTargetStation.value = localStorage.getItem('kiosk_target_station') || '';
+    settingsTargetError.classList.add('hidden');
+    return;
+  }
+
   // Render announcement monitor
   renderAnnounceMonitor();
 
@@ -549,6 +565,7 @@ async function openSettings() {
   settingsRelayPrint.checked = localStorage.getItem('kiosk_relay_print') === 'true';
   settingsPrintStation.value = localStorage.getItem('kiosk_print_station') || stationFromHostname(machineHostname);
   settingsRelayError.classList.add('hidden');
+  settingsPrintStation.setAttribute('placeholder', stationFromHostname(machineHostname));
   settingsAnnounceEnabled.checked = localStorage.getItem('kiosk_announce_enabled') !== 'false';
 
   // Auto-start state
@@ -669,14 +686,43 @@ settingsTestSpeak.addEventListener('click', async () => {
 });
 
 settingsSaveBtn.addEventListener('click', async () => {
-  const station = normalizeStation(settingsPrintStation.value);
-  if (station === null) {
-    settingsRelayError.textContent = 'Mã trạm in không hợp lệ';
-    settingsRelayError.classList.remove('hidden');
+  if (mobile) {
+    const raw = settingsTargetStation.value.trim();
+    if (raw === '') {
+      localStorage.removeItem('kiosk_target_station');
+    } else {
+      const target = normalizeStation(raw);
+      if (target === null) {
+        settingsTargetError.textContent = 'Mã trạm in không hợp lệ';
+        settingsTargetError.classList.remove('hidden');
+        return;
+      }
+      localStorage.setItem('kiosk_target_station', target);
+    }
+    settingsTargetError.classList.add('hidden');
+    log.info('Settings saved (mobile)');
+    closeOverlay(settingsOverlay);
     return;
   }
+
+  // Empty station = fall back to the hostname default; only persist an override
+  const rawStation = settingsPrintStation.value.trim();
+  if (rawStation === '') {
+    localStorage.removeItem('kiosk_print_station');
+  } else {
+    const station = normalizeStation(rawStation);
+    if (station === null) {
+      settingsRelayError.textContent = 'Mã trạm in không hợp lệ';
+      settingsRelayError.classList.remove('hidden');
+      return;
+    }
+    if (station === stationFromHostname(machineHostname)) {
+      localStorage.removeItem('kiosk_print_station');
+    } else {
+      localStorage.setItem('kiosk_print_station', station);
+    }
+  }
   settingsRelayError.classList.add('hidden');
-  localStorage.setItem('kiosk_print_station', station);
   localStorage.setItem('kiosk_relay_print', String(settingsRelayPrint.checked));
   log.info('Settings saved');
   localStorage.setItem('kiosk_printer_name', settingsPrinter.value);
@@ -750,7 +796,9 @@ async function handleTakeNumber(serviceTypeId: number) {
 
   try {
     log.info('Creating ticket for serviceType=' + serviceTypeId);
-    const ticket = await createTicket(serviceTypeId);
+    const ticket = mobile
+      ? await createTicket(serviceTypeId, localStorage.getItem('kiosk_target_station') || undefined)
+      : await createTicket(serviceTypeId);
     log.info('Ticket created: ' + ticket.ticket_number);
     const status = await getQueueStatus(currentAreaId!);
 
@@ -758,7 +806,7 @@ async function handleTakeNumber(serviceTypeId: number) {
     resultWaitingCount.textContent = String(status.waiting_count);
     showTicketResult();
 
-    if (localStorage.getItem('kiosk_auto_print') !== 'false') {
+    if (!mobile && localStorage.getItem('kiosk_auto_print') !== 'false') {
       log.info('Auto-printing ticket: ' + ticket.ticket_number);
       printTicketThermal(ticket.ticket_number, orgName, status.waiting_count);
     }

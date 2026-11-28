@@ -1162,6 +1162,45 @@ body {
   border-top: 1px solid var(--border-color);
 }
 
+/* ─── Platform visibility (tablet = UI only) ─── */
+.is-mobile .desktop-only { display: none !important; }
+html:not(.is-mobile) .mobile-only { display: none !important; }
+
+/* ─── Tablet / narrow portrait: single column, scrollable list ─── */
+@media (orientation: portrait) and (max-width: 900px) {
+  #service-buttons,
+  #service-buttons[data-count] {
+    --cols: 1;
+    --col-max: 760px;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(140px, 1fr);
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 20px;
+    gap: 20px;
+  }
+  #service-buttons > .service-btn { grid-column: auto / span 2 !important; }
+}
+
+/* ─── Touch sizing (tablet) ─── */
+.service-btn { min-height: 64px; }
+.service-btn .prefix { font-size: clamp(56px, 10vmin, 120px); }
+.service-btn .name { font-size: clamp(18px, 3vmin, 30px); }
+#ticket-result-number { font-size: clamp(120px, 24vmin, 230px); }
+
+.is-mobile .settings-card {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.is-mobile .settings-card input[type="text"] { min-height: 64px; font-size: 20px; }
+.is-mobile .settings-card .btn-primary,
+.is-mobile .settings-card .btn-secondary,
+.is-mobile .settings-card .btn-logout { min-height: 64px; font-size: 18px; }
+.is-mobile #open-settings { min-width: 64px; min-height: 64px; }
+
 /* Loading state */
 .loading {
   opacity: 0.5;

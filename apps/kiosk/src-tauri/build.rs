@@ -15,6 +15,7 @@ fn main() {
             "get_tts_cache_path",
             "get_machine_info",
             "open_log_dir",
+            "get_platform",
         ])),
     )
     .expect("failed to run tauri-build");

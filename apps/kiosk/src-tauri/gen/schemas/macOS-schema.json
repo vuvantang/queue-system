@@ -189,6 +189,12 @@
           "markdownDescription": "Enables the get_machine_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the get_platform command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-get-platform",
+          "markdownDescription": "Enables the get_platform command without any pre-configured scope."
+        },
+        {
           "description": "Enables the get_tts_cache_path command without any pre-configured scope.",
           "type": "string",
           "const": "allow-get-tts-cache-path",
@@ -253,6 +259,12 @@
           "type": "string",
           "const": "deny-get-machine-info",
           "markdownDescription": "Denies the get_machine_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the get_platform command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-get-platform",
+          "markdownDescription": "Denies the get_platform command without any pre-configured scope."
         },
         {
           "description": "Denies the get_tts_cache_path command without any pre-configured scope.",

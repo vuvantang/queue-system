@@ -11,8 +11,6 @@
     "dialog:default",
     "dialog:allow-ask",
     "dialog:allow-confirm",
-    "updater:default",
-    "process:allow-restart",
     "log:default",
     "allow-list-monitors",
     "allow-list-printers",
@@ -24,6 +22,7 @@
     "allow-preload-tts",
     "allow-get-tts-cache-path",
     "allow-get-machine-info",
-    "allow-open-log-dir"
+    "allow-open-log-dir",
+    "allow-get-platform"
   ]
 }

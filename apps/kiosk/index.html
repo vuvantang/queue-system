@@ -108,8 +108,25 @@
       <div class="settings-card">
         <h2>Cài đặt</h2>
 
-        <!-- Printer selection -->
+        <!-- Printer mode -->
         <div class="settings-group desktop-only">
+          <label for="settings-printer-mode">Kiểu máy in:</label>
+          <select id="settings-printer-mode">
+            <option value="windows">Máy in Windows (USB, có driver)</option>
+            <option value="network">Máy in mạng</option>
+          </select>
+        </div>
+
+        <div id="settings-printer-network-group" class="settings-group desktop-only hidden">
+          <label for="settings-printer-host">Địa chỉ IP máy in:</label>
+          <input type="text" id="settings-printer-host" placeholder="vd: 192.168.1.50" maxlength="253" autocomplete="off">
+          <label for="settings-printer-port" class="settings-section-label">Cổng:</label>
+          <input type="number" id="settings-printer-port" value="9100" min="1" max="65535">
+          <div id="settings-printer-error" class="tts-cache-info hidden" role="alert"></div>
+        </div>
+
+        <!-- Printer selection -->
+        <div id="settings-printer-windows-group" class="settings-group desktop-only">
           <label for="settings-printer">Máy in vé:</label>
           <select id="settings-printer">
             <option value="">Đang tải...</option>

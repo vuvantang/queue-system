@@ -1,3 +1,5 @@
+import { log } from './logger';
+
 // Print ticket using iframe + window.print fallback
 // Tauri Rust thermal printer integration will be added separately
 
@@ -63,7 +65,7 @@ const PRINT_TEMPLATE = `
     </html>
   `;
 
-export function printTicket(ticketNumber: string, orgName: string, waitingCount: number): void {
+export function printTicketBrowser(ticketNumber: string, orgName: string, waitingCount: number): void {
   const now = new Date();
   const datetime = now.toLocaleString('vi-VN');
 
@@ -114,7 +116,38 @@ export async function printTicketThermal(ticketNumber: string, orgName: string, 
   } catch {
     // Fallback to browser print
     console.warn('[Print] Thermal failed, using browser fallback');
-    printTicket(ticketNumber, orgName, waitingCount);
+    printTicketBrowser(ticketNumber, orgName, waitingCount);
     return false;
+  }
+}
+
+export interface PrintTicketOptions {
+  ticketId: number;
+  ticketNumber: string;
+  orgName: string;
+  waitingCount: number;
+  serverUrl: string;
+}
+
+// Print the server-rendered (Typst) ticket image; on any failure fall back to the text ticket.
+export async function printTicket(opts: PrintTicketOptions): Promise<'image' | 'text'> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const mode = localStorage.getItem('kiosk_printer_mode') === 'network' ? 'network' : 'windows';
+    const port = parseInt(localStorage.getItem('kiosk_printer_port') || '9100', 10);
+    await invoke('print_ticket_from_server', {
+      serverUrl: opts.serverUrl,
+      ticketId: opts.ticketId,
+      mode,
+      printerName: localStorage.getItem('kiosk_printer_name') || null,
+      host: localStorage.getItem('kiosk_printer_host') || null,
+      port: Number.isInteger(port) ? port : 9100,
+    });
+    log.info('Printed ticket ' + opts.ticketNumber + ' via image');
+    return 'image';
+  } catch (err) {
+    log.warn('Image print failed for ' + opts.ticketNumber + ', using text fallback: ' + String(err));
+    await printTicketThermal(opts.ticketNumber, opts.orgName, opts.waitingCount);
+    return 'text';
   }
 }

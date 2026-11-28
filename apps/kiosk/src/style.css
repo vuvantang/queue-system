@@ -946,6 +946,8 @@ body {
 
 /* Print-station code inputs (desktop relay + tablet target) */
 #settings-print-station,
+#settings-printer-host,
+#settings-printer-port,
 #settings-target-station {
   display: block;
   width: 100%;
@@ -962,6 +964,8 @@ body {
 }
 
 #settings-print-station:focus,
+#settings-printer-host:focus,
+#settings-printer-port:focus,
 #settings-target-station:focus {
   border-color: var(--accent-green);
 }

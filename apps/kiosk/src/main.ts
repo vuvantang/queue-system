@@ -21,7 +21,7 @@ import {
   createTicket,
   connectSocket,
 } from './api';
-import { printTicketThermal } from './print';
+import { printTicket } from './print';
 import { normalizeStation, stationFromHostname, RelayFilter } from './print-relay';
 import type { Socket } from 'socket.io-client';
 
@@ -66,6 +66,12 @@ const tvStatusText = document.getElementById('tv-status-text')!;
 // DOM - Settings overlay
 const settingsOverlay = document.getElementById('settings-overlay')!;
 const settingsPrinter = document.getElementById('settings-printer') as HTMLSelectElement;
+const settingsPrinterMode = document.getElementById('settings-printer-mode') as HTMLSelectElement;
+const settingsPrinterHost = document.getElementById('settings-printer-host') as HTMLInputElement;
+const settingsPrinterPort = document.getElementById('settings-printer-port') as HTMLInputElement;
+const settingsPrinterWindowsGroup = document.getElementById('settings-printer-windows-group')!;
+const settingsPrinterNetworkGroup = document.getElementById('settings-printer-network-group')!;
+const settingsPrinterError = document.getElementById('settings-printer-error')!;
 const settingsRefreshPrinters = document.getElementById('settings-refresh-printers')!;
 const settingsTvEnabled = document.getElementById('settings-tv-enabled') as HTMLInputElement;
 const settingsTvWarning = document.getElementById('settings-tv-warning')!;
@@ -388,7 +394,13 @@ async function startKiosk() {
     const enabled = localStorage.getItem('kiosk_relay_print') === 'true';
     if (relayFilter.accept(evt, myStation, enabled)) {
       log.info('Relay print: ' + evt.ticket.ticket_number + ' -> station ' + myStation);
-      printTicketThermal(evt.ticket.ticket_number, orgName, evt.waiting_count);
+      void printTicket({
+        ticketId: evt.ticket.id,
+        ticketNumber: evt.ticket.ticket_number,
+        orgName,
+        waitingCount: evt.waiting_count,
+        serverUrl: getServerUrl(),
+      });
     }
   });
   socket.on('ticket:called', (data: any) => {
@@ -549,6 +561,12 @@ async function openSettings() {
   }
   settingsPreloadStatus.textContent = '';
 
+  settingsPrinterMode.value = localStorage.getItem('kiosk_printer_mode') === 'network' ? 'network' : 'windows';
+  settingsPrinterHost.value = localStorage.getItem('kiosk_printer_host') || '';
+  settingsPrinterPort.value = localStorage.getItem('kiosk_printer_port') || '9100';
+  settingsPrinterError.classList.add('hidden');
+  applyPrinterModeVisibility();
+
   // Load printer list (không await — chạy nền để settings không bị treo)
   loadPrinterList();
 
@@ -581,6 +599,13 @@ async function openSettings() {
     settingsAutostart.checked = false;
   }
 }
+
+function applyPrinterModeVisibility() {
+  const network = settingsPrinterMode.value === 'network';
+  settingsPrinterNetworkGroup.classList.toggle('hidden', !network);
+  settingsPrinterWindowsGroup.classList.toggle('hidden', network);
+}
+settingsPrinterMode.addEventListener('change', applyPrinterModeVisibility);
 
 settingsRefreshPrinters.addEventListener('click', () => loadPrinterList());
 
@@ -710,6 +735,25 @@ settingsSaveBtn.addEventListener('click', async () => {
     return;
   }
 
+  const printerMode = settingsPrinterMode.value === 'network' ? 'network' : 'windows';
+  const printerHost = settingsPrinterHost.value.trim();
+  const portText = settingsPrinterPort.value.trim();
+  const printerPort = portText === '' ? 9100 : Number(portText);
+  if (printerMode === 'network') {
+    let printerErr = '';
+    if (printerHost === '') printerErr = 'Nhập địa chỉ IP máy in';
+    else if (!Number.isInteger(printerPort) || printerPort < 1 || printerPort > 65535) printerErr = 'Cổng máy in phải từ 1 đến 65535';
+    if (printerErr) {
+      settingsPrinterError.textContent = printerErr;
+      settingsPrinterError.classList.remove('hidden');
+      return;
+    }
+  }
+  settingsPrinterError.classList.add('hidden');
+  localStorage.setItem('kiosk_printer_mode', printerMode);
+  localStorage.setItem('kiosk_printer_host', printerHost);
+  localStorage.setItem('kiosk_printer_port', String(Number.isInteger(printerPort) && printerPort >= 1 && printerPort <= 65535 ? printerPort : 9100));
+
   // Empty station = fall back to the hostname default; only persist an override
   const rawStation = settingsPrintStation.value.trim();
   if (rawStation === '') {
@@ -819,7 +863,13 @@ async function handleTakeNumber(serviceTypeId: number) {
 
     if (!mobile && localStorage.getItem('kiosk_auto_print') !== 'false') {
       log.info('Auto-printing ticket: ' + ticket.ticket_number);
-      printTicketThermal(ticket.ticket_number, orgName, status.waiting_count);
+      void printTicket({
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticket_number,
+        orgName,
+        waitingCount: status.waiting_count,
+        serverUrl: getServerUrl(),
+      });
     }
 
     ticketDismissTimer = window.setTimeout(hideTicketResult, 5000);

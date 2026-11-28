@@ -285,6 +285,17 @@ fn close_tv_window(_app: tauri::AppHandle) -> Result<(), String> {
 // ─── Print ticket ───
 
 #[cfg_attr(mobile, allow(dead_code))]
+/// Center `s` in a line of `width` characters (left padding only). Counts
+/// chars, not bytes, so Vietnamese diacritics (2–3 bytes each) stay centered.
+#[cfg_attr(mobile, allow(dead_code))]
+fn center_line(s: &str, width: usize) -> String {
+    let len = s.chars().count();
+    if len >= width {
+        return s.to_string();
+    }
+    format!("{}{}", " ".repeat((width - len) / 2), s)
+}
+
 const MAX_PRINTER_NAME_LEN: usize = 200;
 
 /// Reject printer names that are empty, too long or contain control chars.
@@ -336,14 +347,10 @@ fn print_ticket(
     // Tạo nội dung plain text cho máy in nhiệt (32 ký tự/dòng cho 80mm)
     let w = 32usize;
     let separator: String = "-".repeat(w);
-    let center = |s: &str| -> String {
-        if s.len() >= w { return s.to_string(); }
-        let pad = (w - s.len()) / 2;
-        format!("{:>width$}", s, width = pad + s.len())
-    };
+    let center = |s: &str| center_line(s, w);
 
     let text = format!(
-        "{sep}\n{org}\n{sep}\n\n{label}\n\n   {ticket}   \n\n{dt}\n{waiting}\n{sep}\n{hint}\n{sep}\n\n\n",
+        "{sep}\n{org}\n{sep}\n\n{label}\n\n{ticket}\n\n{dt}\n{waiting}\n{sep}\n{hint}\n{sep}\n\n\n",
         sep = separator,
         org = center(&org_name),
         label = center("SO THU TU"),
@@ -832,6 +839,15 @@ mod tests {
         assert_eq!(text_to_filename("..."), "_.mp3");
         let long = "ệ".repeat(100);
         assert_eq!(text_to_filename(&long).trim_end_matches(".mp3").chars().count(), 60);
+    }
+
+    #[test]
+    fn center_line_counts_chars_not_bytes() {
+        // 16 chars but 19 bytes: must get (32-16)/2 = 8 spaces, not 6.
+        assert_eq!(center_line("CÔNG AN XÃ IA LE", 32), format!("{}CÔNG AN XÃ IA LE", " ".repeat(8)));
+        assert_eq!(center_line("002", 32), format!("{}002", " ".repeat(14)));
+        let long = "x".repeat(40);
+        assert_eq!(center_line(&long, 32), long);
     }
 
     #[test]

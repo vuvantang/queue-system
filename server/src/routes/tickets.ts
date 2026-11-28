@@ -5,6 +5,7 @@ import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { ticketCreateLimiter } from '../middleware/rate-limit.js';
 import { broadcast } from '../socket.js';
 import { handleCreateTicket } from './ticket-create.js';
+import { getTicketPrintPng } from '../services/ticket-print.db.js';
 
 const router = Router();
 
@@ -22,6 +23,23 @@ router.post('/', ticketCreateLimiter, (req, res) => {
     broadcast,
   });
   res.status(result.status).json(result.body);
+});
+
+// Public: ticket image for the thermal printer (kiosk)
+router.get('/:id/print.png', ticketCreateLimiter, async (req, res) => {
+  const id = toPosInt(req.params.id);
+  let png: Buffer | null = null;
+  try {
+    png = id ? await getTicketPrintPng(id) : null;
+  } catch (err) {
+    console.error('print.png failed:', err);
+  }
+  if (!png) {
+    res.status(404).json({ error: 'Không tìm thấy phiếu' });
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.type('image/png').send(png);
 });
 
 // Staff: call next

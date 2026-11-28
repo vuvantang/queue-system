@@ -1,4 +1,5 @@
 import db from '../db.js';
+import { invalidateTicketPrintCache } from './ticket-print.db.js';
 
 export function checkAndResetIfNewDay(): boolean {
   const setting = db.prepare("SELECT value FROM settings WHERE key = 'last_reset_date'").get() as { value: string } | undefined;
@@ -13,6 +14,7 @@ export function checkAndResetIfNewDay(): boolean {
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('last_reset_date', ?)").run(today);
   });
   txn();
+  invalidateTicketPrintCache();
   return true;
 }
 
@@ -23,6 +25,7 @@ export function manualReset(): void {
     db.prepare("UPDATE areas SET next_number = 1, number_date = NULL").run();
   });
   txn();
+  invalidateTicketPrintCache();
 }
 
 export function resetArea(areaId: number): void {
@@ -32,4 +35,5 @@ export function resetArea(areaId: number): void {
     db.prepare("UPDATE areas SET next_number = 1, number_date = NULL WHERE id = ?").run(areaId);
   });
   txn();
+  invalidateTicketPrintCache();
 }

@@ -17,6 +17,8 @@ import counterRoutes from './routes/counters.js';
 import settingsRoutes from './routes/settings.js';
 import reportRoutes from './routes/reports.js';
 import advertisementRoutes from './routes/advertisements.js';
+import ticketTemplateRoutes from './routes/ticket-template.js';
+import { shutdownRenderer } from './services/ticket-render/index.js';
 
 // Resolve the JWT secret first (fails fast on bad configuration, before the
 // first-boot admin password is generated so it is never lost)
@@ -49,6 +51,7 @@ app.use('/api/counters', counterRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/advertisements', advertisementRoutes);
+app.use('/api/ticket-template', ticketTemplateRoutes);
 
 // Home page
 app.get('/', (_req, res) => {
@@ -123,3 +126,10 @@ server.listen(PORT, () => {
     console.log('   Mật khẩu này chỉ dùng một lần: bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên (single-use, must be changed on first login).');
   }
 });
+
+// Stop the Typst renderer child process on shutdown
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(sig, () => {
+    shutdownRenderer().finally(() => process.exit(0));
+  });
+}

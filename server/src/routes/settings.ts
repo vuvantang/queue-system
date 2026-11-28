@@ -3,6 +3,7 @@ import db from '../db.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { imageUpload, saveImage, safeUnlinkUpload } from '../utils/uploads.js';
 import type { Setting } from '../types.js';
+import { invalidateTicketPrintCache } from '../services/ticket-print.db.js';
 
 const router = Router();
 
@@ -79,6 +80,7 @@ router.put('/', authenticate, requireAdmin, (req, res) => {
   }
   const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
   db.transaction(() => { for (const [k, v] of updates) stmt.run(k, v); })();
+  invalidateTicketPrintCache();
   res.json(readSettings());
 });
 
@@ -95,6 +97,7 @@ router.post('/logo', authenticate, requireAdmin, imageUpload.single('logo'), (re
   if (isUploadedLogo(old?.value)) safeUnlinkUpload(old!.value);
 
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('logo', ?)").run(logoPath);
+  invalidateTicketPrintCache();
   res.json({ logo: logoPath });
 });
 
@@ -103,6 +106,7 @@ router.delete('/logo', authenticate, requireAdmin, (_req, res) => {
   const old = db.prepare("SELECT value FROM settings WHERE key = 'logo'").get() as { value: string } | undefined;
   if (isUploadedLogo(old?.value)) safeUnlinkUpload(old!.value);
   db.prepare("DELETE FROM settings WHERE key = 'logo'").run();
+  invalidateTicketPrintCache();
   res.json({ message: 'Đã xóa logo' });
 });
 

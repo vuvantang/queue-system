@@ -115,6 +115,8 @@ services:
     environment:
       # Chuỗi ngẫu nhiên >= 32 ký tự, ví dụ: openssl rand -base64 48
       JWT_SECRET: "<thay-bằng-chuỗi-ngẫu-nhiên>"
+      # (Tuỳ chọn) múi giờ cho reset số hằng ngày và giờ in trên phiếu; image mặc định Asia/Ho_Chi_Minh
+      # TZ: "Asia/Ho_Chi_Minh"
       # (Tuỳ chọn) origin CORS bổ sung, phân tách bằng dấu phẩy
       # ALLOWED_ORIGINS: "https://queue.example.com,http://192.168.1.10:8080"
     volumes:

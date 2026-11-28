@@ -33,6 +33,11 @@ FROM ${NODE_IMAGE}
 WORKDIR /app
 
 ENV NODE_ENV=production
+# The server uses process-local time for the daily ticket reset, per-day numbering
+# and the date/time printed on tickets. Containers default to UTC, which would roll
+# the day over at 07:00 Vietnam time. Node bundles ICU time-zone data, so no tzdata
+# package is needed. Override with `-e TZ=...` for other deployments.
+ENV TZ=Asia/Ho_Chi_Minh
 
 # Runtime dependency for better-sqlite3
 RUN apk add --no-cache libstdc++

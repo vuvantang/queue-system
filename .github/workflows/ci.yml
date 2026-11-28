@@ -17,6 +17,7 @@ jobs:
   # ─── Test + build kiểm tra ───
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -77,6 +78,7 @@ jobs:
   # ─── Windows NSIS (Kiosk + Counter) ───
   windows:
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults:
@@ -136,6 +138,7 @@ jobs:
   # ─── Android tablet APK (x86 / x86_64) ───
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
@@ -193,14 +196,19 @@ jobs:
             exit 1
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "storeFile=$RUNNER_TEMP/release.jks"
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-          } > "$ANDROID_GEN_DIR/key.properties"
 
-      - name: Build tablet APK
+      - name: Build tablet APK (signed)
+        if: github.event_name == 'push'
+        working-directory: apps/kiosk
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: npx tauri android build --apk --target i686 x86_64
+
+      - name: Build tablet APK (unsigned)
+        if: github.event_name != 'push'
         working-directory: apps/kiosk
         run: npx tauri android build --apk --target i686 x86_64
 
@@ -218,4 +226,4 @@ jobs:
 
       - name: Cleanup signing material
         if: always() && github.event_name == 'push'
-        run: rm -f "$RUNNER_TEMP/release.jks" "$ANDROID_GEN_DIR/key.properties"
+        run: rm -f "$RUNNER_TEMP/release.jks"

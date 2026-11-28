@@ -75,6 +75,7 @@ jobs:
   # ─── Build Kiosk Windows NSIS ───
   build-kiosk:
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     # TODO(owner): environment: release   (xem ghi chú đầu file)
@@ -158,6 +159,7 @@ jobs:
   # ─── Build Counter Windows NSIS ───
   build-counter:
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     # TODO(owner): environment: release   (xem ghi chú đầu file)
@@ -241,6 +243,7 @@ jobs:
   # ─── Build Kiosk Android tablet APK (đã ký) ───
   build-kiosk-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
     # TODO(owner): environment: release   (xem ghi chú đầu file)
@@ -322,15 +325,14 @@ jobs:
             exit 1
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "storeFile=$RUNNER_TEMP/release.jks"
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-          } > "$ANDROID_GEN_DIR/key.properties"
 
       - name: Build tablet APK
         working-directory: apps/kiosk
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: npx tauri android build --apk --target i686 x86_64
 
       - name: Collect signed APK
@@ -358,7 +360,7 @@ jobs:
 
       - name: Cleanup signing material
         if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks" "$ANDROID_GEN_DIR/key.properties"
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
   # ─── Create GitHub Release + Update manifests ───
   release:

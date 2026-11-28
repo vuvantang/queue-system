@@ -21,7 +21,8 @@ export const MUST_CHANGE_PASSWORD_EVENT = 'bamso:must-change-password';
 /** Fired when the session token is rejected (expired, revoked, user locked/deleted). */
 export const SESSION_EXPIRED_EVENT = 'bamso:session-expired';
 
-async function apiFetch(path: string, options?: RequestInit & { noAuth?: boolean }): Promise<any> {
+/** Shared request path: auth header, 401 and MUST_CHANGE_PASSWORD handling. Returns the raw Response. */
+async function authFetch(path: string, options?: RequestInit & { noAuth?: boolean }): Promise<Response> {
   const headers: Record<string, string> = {};
   if (!options?.noAuth && token) {
     headers['Authorization'] = `Bearer ${token}`;
@@ -37,12 +38,20 @@ async function apiFetch(path: string, options?: RequestInit & { noAuth?: boolean
     window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     throw new Error('SESSION_EXPIRED');
   }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-    if (res.status === 403 && err?.error === 'MUST_CHANGE_PASSWORD') {
+  if (res.status === 403) {
+    const err = await res.clone().json().catch(() => null);
+    if (err?.error === 'MUST_CHANGE_PASSWORD') {
       window.dispatchEvent(new Event(MUST_CHANGE_PASSWORD_EVENT));
       throw new Error('Bạn cần đổi mật khẩu trước khi tiếp tục');
     }
+  }
+  return res;
+}
+
+async function apiFetch(path: string, options?: RequestInit & { noAuth?: boolean }): Promise<any> {
+  const res = await authFetch(path, options);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
     throw new Error(err.error || `HTTP ${res.status}`);
   }
   return res.json();
@@ -194,4 +203,55 @@ export async function reorderAdvertisements(order: number[]) {
 
 export async function deleteAdvertisement(id: number) {
   return apiFetch(`/advertisements/${id}`, { method: 'DELETE' });
+}
+
+// Ticket template (Typst)
+export interface TemplateError { message: string; line?: number; column?: number }
+
+export class TemplateErrorsError extends Error {
+  errors: TemplateError[];
+  constructor(errors: TemplateError[]) {
+    super(errors[0]?.message || 'Mẫu không hợp lệ');
+    this.errors = errors;
+  }
+}
+
+export interface TicketTemplateInfo {
+  template: string;
+  isDefault: boolean;
+  fields: string[];
+  logoWarning: string | null;
+}
+
+export async function getTicketTemplate(): Promise<TicketTemplateInfo> {
+  return apiFetch('/ticket-template');
+}
+
+export async function saveTicketTemplate(template: string): Promise<void> {
+  const res = await authFetch('/ticket-template', { method: 'PUT', body: JSON.stringify({ template }) });
+  if (res.ok) return;
+  const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  if (Array.isArray(err.errors)) throw new TemplateErrorsError(err.errors);
+  throw new Error(err.error || `HTTP ${res.status}`);
+}
+
+export async function resetTicketTemplate(): Promise<void> {
+  await apiFetch('/ticket-template', { method: 'DELETE' });
+}
+
+let previewUrl: string | null = null;
+
+export async function previewTicketTemplate(
+  template: string,
+): Promise<{ ok: true; url: string } | { ok: false; errors: TemplateError[] }> {
+  const res = await authFetch('/ticket-template/preview', { method: 'POST', body: JSON.stringify({ template }) });
+  if (res.ok) {
+    const url = URL.createObjectURL(await res.blob());
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = url;
+    return { ok: true, url };
+  }
+  const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  if (Array.isArray(err.errors)) return { ok: false, errors: err.errors };
+  throw new Error(err.error || `HTTP ${res.status}`);
 }

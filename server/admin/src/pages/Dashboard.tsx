@@ -4,6 +4,7 @@ import {
   Table, IconButton, Separator, Badge, Select, Skeleton,
 } from '@radix-ui/themes';
 import * as api from '../api';
+import TicketTemplateTab from './TicketTemplate';
 import {
   PencilIcon, CrossIcon, TrashIcon, ChevronUpIcon, ChevronDownIcon,
   PlusIcon, CheckIcon, ResetIcon, ExitIcon, UploadIcon,
@@ -101,6 +102,7 @@ export default function Dashboard({ onLogout }: Props) {
             <Tabs.Trigger value="users">Tài khoản</Tabs.Trigger>
             <Tabs.Trigger value="reports">Báo cáo</Tabs.Trigger>
             <Tabs.Trigger value="ads">Quảng cáo</Tabs.Trigger>
+            <Tabs.Trigger value="ticket-template">Mẫu phiếu in</Tabs.Trigger>
           </Tabs.List>
 
           <Box pt="5">
@@ -118,6 +120,9 @@ export default function Dashboard({ onLogout }: Props) {
             </Tabs.Content>
             <Tabs.Content value="ads">
               <AdsTab />
+            </Tabs.Content>
+            <Tabs.Content value="ticket-template">
+              <TicketTemplateTab />
             </Tabs.Content>
           </Box>
         </Tabs.Root>

@@ -21,12 +21,15 @@ import {
   connectSocket,
 } from './api';
 import { printTicketThermal } from './print';
+import { normalizeStation, stationFromHostname, RelayFilter } from './print-relay';
 import type { Socket } from 'socket.io-client';
 
 let socket: Socket | null = null;
 let currentAreaId: number | null = null;
 let orgName = 'Queue';
 let tvOpened = false;
+let machineHostname = 'kiosk';
+const relayFilter = new RelayFilter();
 
 // DOM - Screens
 const loginScreen = document.getElementById('login-screen')!;
@@ -71,6 +74,9 @@ const settingsCancelBtn = document.getElementById('settings-cancel')!;
 const settingsChangeAreaBtn = document.getElementById('settings-change-area')!;
 const settingsLogoutBtn = document.getElementById('settings-logout')!;
 const settingsAutoPrint = document.getElementById('settings-auto-print') as HTMLInputElement;
+const settingsRelayPrint = document.getElementById('settings-relay-print') as HTMLInputElement;
+const settingsPrintStation = document.getElementById('settings-print-station') as HTMLInputElement;
+const settingsRelayError = document.getElementById('settings-relay-error')!;
 const settingsAnnounceEnabled = document.getElementById('settings-announce-enabled') as HTMLInputElement;
 const settingsTestTts = document.getElementById('settings-test-tts') as HTMLInputElement;
 const settingsTestDing = document.getElementById('settings-test-ding')!;
@@ -167,6 +173,7 @@ async function init() {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const machineInfo = await invoke<{ hostname: string; ip: string }>('get_machine_info');
+    machineHostname = machineInfo.hostname || 'kiosk';
     log.info('Machine: ' + machineInfo.hostname + ' / ' + machineInfo.ip);
     const machineInfoEl = document.getElementById('login-machine-info');
     if (machineInfoEl) {
@@ -364,6 +371,14 @@ async function startKiosk() {
     kioskWaiting.textContent = String(data.waiting_count);
   });
   socket.on('ticket:created', () => updateStats());
+  socket.on('ticket:print', (evt: any) => {
+    const myStation = normalizeStation(localStorage.getItem('kiosk_print_station')) ?? stationFromHostname(machineHostname);
+    const enabled = localStorage.getItem('kiosk_relay_print') === 'true';
+    if (relayFilter.accept(evt, myStation, enabled)) {
+      log.info('Relay print: ' + evt.ticket.ticket_number + ' -> station ' + myStation);
+      printTicketThermal(evt.ticket.ticket_number, orgName, evt.waiting_count);
+    }
+  });
   socket.on('ticket:called', (data: any) => {
     log.info('Socket ticket:called: ' + data.ticket.ticket_number + ' -> ' + data.counter.name);
     updateStats();
@@ -531,6 +546,9 @@ async function openSettings() {
 
   // Announce audio toggle
   settingsAutoPrint.checked = localStorage.getItem('kiosk_auto_print') !== 'false';
+  settingsRelayPrint.checked = localStorage.getItem('kiosk_relay_print') === 'true';
+  settingsPrintStation.value = localStorage.getItem('kiosk_print_station') || stationFromHostname(machineHostname);
+  settingsRelayError.classList.add('hidden');
   settingsAnnounceEnabled.checked = localStorage.getItem('kiosk_announce_enabled') !== 'false';
 
   // Auto-start state
@@ -651,6 +669,15 @@ settingsTestSpeak.addEventListener('click', async () => {
 });
 
 settingsSaveBtn.addEventListener('click', async () => {
+  const station = normalizeStation(settingsPrintStation.value);
+  if (station === null) {
+    settingsRelayError.textContent = 'Mã trạm in không hợp lệ';
+    settingsRelayError.classList.remove('hidden');
+    return;
+  }
+  settingsRelayError.classList.add('hidden');
+  localStorage.setItem('kiosk_print_station', station);
+  localStorage.setItem('kiosk_relay_print', String(settingsRelayPrint.checked));
   log.info('Settings saved');
   localStorage.setItem('kiosk_printer_name', settingsPrinter.value);
   localStorage.setItem('kiosk_auto_print', String(settingsAutoPrint.checked));

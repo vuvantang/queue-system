@@ -87,7 +87,7 @@ export async function getQueueStatus(areaId: number): Promise<{ waiting_count: n
   return apiFetch(`/areas/${areaId}/queue`);
 }
 
-export async function createTicket(serviceTypeId: number): Promise<{
+export async function createTicket(serviceTypeId: number, printStation?: string): Promise<{
   id: number;
   ticket_number: string;
   area_id: number;
@@ -96,7 +96,7 @@ export async function createTicket(serviceTypeId: number): Promise<{
 }> {
   return apiFetch('/tickets', {
     method: 'POST',
-    body: JSON.stringify({ service_type_id: serviceTypeId }),
+    body: JSON.stringify(printStation ? { service_type_id: serviceTypeId, print_station: printStation } : { service_type_id: serviceTypeId }),
   });
 }
 

@@ -8,7 +8,6 @@
   "permissions": [
     "core:default",
     "core:window:allow-set-title",
-    "autostart:default",
     "dialog:default",
     "dialog:allow-ask",
     "dialog:allow-confirm",

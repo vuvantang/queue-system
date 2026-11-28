@@ -1,9 +1,15 @@
 use serde::Serialize;
-use tauri::{Manager, Emitter};
+use tauri::Manager;
+#[cfg(desktop)]
+use tauri::Emitter;
+#[cfg(desktop)]
 use std::io::Cursor;
+#[cfg(desktop)]
 use std::sync::OnceLock;
 use std::path::PathBuf;
-use log::{info, warn, error, debug};
+use log::{info, warn};
+#[cfg(desktop)]
+use log::{debug, error};
 use tauri_plugin_log::{Target, TargetKind, TimezoneStrategy, RotationStrategy};
 
 #[derive(Serialize)]
@@ -49,15 +55,25 @@ fn list_monitors(app: tauri::AppHandle) -> Vec<MonitorInfo> {
     monitors
 }
 
+// Tablets (mobile) are UI-only: printing and sound are done by a desktop PC.
+#[cfg(mobile)]
+const MOBILE_UNSUPPORTED: &str = "Không hỗ trợ trên máy tính bảng";
+
+#[tauri::command]
+fn get_platform() -> &'static str {
+    if cfg!(mobile) { "mobile" } else { "desktop" }
+}
+
 // ─── Printer listing (cross-platform) ───
 
 #[derive(Serialize)]
+#[cfg_attr(mobile, allow(dead_code))]
 struct PrinterList {
     printers: Vec<String>,
     default_printer: Option<String>,
 }
 
-#[cfg(unix)]
+#[cfg(all(desktop, unix))]
 fn list_printers_sync() -> Result<PrinterList, String> {
     let output = std::process::Command::new("lpstat")
         .args(["-p", "-d"])
@@ -85,7 +101,7 @@ fn list_printers_sync() -> Result<PrinterList, String> {
     Ok(PrinterList { printers, default_printer })
 }
 
-#[cfg(windows)]
+#[cfg(all(desktop, windows))]
 fn list_printers_sync() -> Result<PrinterList, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -122,6 +138,7 @@ fn list_printers_sync() -> Result<PrinterList, String> {
     Ok(PrinterList { printers, default_printer })
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 async fn list_printers() -> Result<PrinterList, String> {
     tokio::task::spawn_blocking(list_printers_sync)
@@ -129,10 +146,17 @@ async fn list_printers() -> Result<PrinterList, String> {
         .map_err(|e| format!("Task join error: {}", e))?
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+async fn list_printers() -> Result<PrinterList, String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
 // ─── TV Window management ───
 
 /// Only allow the TV page of the kiosk's configured server: http(s), same
 /// origin as `server_url`, and a path under `/tv/`.
+#[cfg_attr(mobile, allow(dead_code))]
 fn validate_tv_url(url: &str, server_url: &str) -> Result<url::Url, String> {
     let parsed: url::Url = url.parse().map_err(|e| format!("URL không hợp lệ: {}", e))?;
     let server: url::Url = server_url
@@ -155,6 +179,7 @@ fn validate_tv_url(url: &str, server_url: &str) -> Result<url::Url, String> {
     Ok(parsed)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 async fn open_tv_window(
     app: tauri::AppHandle,
@@ -229,6 +254,7 @@ async fn open_tv_window(
     Ok(())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn close_tv_window(app: tauri::AppHandle) -> Result<(), String> {
     info!("close_tv_window");
@@ -238,11 +264,31 @@ fn close_tv_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// Mobile (Android/iOS) has no secondary-window support.
+#[cfg(mobile)]
+#[tauri::command]
+async fn open_tv_window(
+    _app: tauri::AppHandle,
+    _url: String,
+    _server_url: String,
+    _monitor_index: Option<usize>,
+) -> Result<(), String> {
+    Err("Thiết bị di động không hỗ trợ mở màn hình TV phụ".to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+fn close_tv_window(_app: tauri::AppHandle) -> Result<(), String> {
+    Ok(())
+}
+
 // ─── Print ticket ───
 
+#[cfg_attr(mobile, allow(dead_code))]
 const MAX_PRINTER_NAME_LEN: usize = 200;
 
 /// Reject printer names that are empty, too long or contain control chars.
+#[cfg_attr(mobile, allow(dead_code))]
 fn validate_printer_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("Tên máy in trống".to_string());
@@ -256,6 +302,19 @@ fn validate_printer_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+fn print_ticket(
+    _ticket_number: String,
+    _org_name: String,
+    _waiting_count: u32,
+    _datetime: String,
+    _printer_name: Option<String>,
+) -> Result<String, String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 fn print_ticket(
     ticket_number: String,
@@ -343,9 +402,11 @@ fn print_ticket(
 }
 
 // Cache ding.mp3 bytes after first download
+#[cfg(desktop)]
 static DING_CACHE: OnceLock<Vec<u8>> = OnceLock::new();
 
 /// Accept only absolute http(s) server base URLs.
+#[cfg_attr(mobile, allow(dead_code))]
 fn validate_http_url(raw: &str) -> Result<url::Url, String> {
     let u: url::Url = raw.parse().map_err(|e| format!("URL không hợp lệ: {}", e))?;
     if !matches!(u.scheme(), "http" | "https") {
@@ -354,8 +415,10 @@ fn validate_http_url(raw: &str) -> Result<url::Url, String> {
     Ok(u)
 }
 
+#[cfg(desktop)]
 const MAX_DING_BYTES: usize = 2 * 1024 * 1024;
 
+#[cfg(desktop)]
 fn download_ding(server_url: &str) -> Result<Vec<u8>, String> {
     let base = validate_http_url(server_url)?;
     let url = base
@@ -376,6 +439,13 @@ fn download_ding(server_url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes.to_vec())
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+async fn play_ding(_server_url: String) -> Result<(), String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn play_ding(server_url: String) -> Result<(), String> {
     validate_http_url(&server_url)?;
@@ -416,6 +486,7 @@ async fn play_ding(server_url: String) -> Result<(), String> {
 
 /// A user-chosen TTS directory is only used if it is an absolute path to an
 /// existing directory; it is never created.
+#[cfg_attr(mobile, allow(dead_code))]
 fn usable_custom_dir(custom_dir: Option<&str>) -> Option<PathBuf> {
     let dir = custom_dir.map(str::trim).filter(|d| !d.is_empty())?;
     let path = PathBuf::from(dir);
@@ -442,6 +513,7 @@ fn get_tts_cache_dir(app: &tauri::AppHandle, custom_dir: Option<&str>) -> Result
 }
 
 /// Sanitize text to a safe filename: lowercase, replace spaces/special chars with _
+#[cfg_attr(mobile, allow(dead_code))]
 fn text_to_filename(text: &str) -> String {
     let name: String = text
         .to_lowercase()
@@ -459,6 +531,7 @@ fn text_to_filename(text: &str) -> String {
 }
 
 /// Download TTS MP3 from Google Translate for a single word/phrase
+#[cfg(desktop)]
 fn download_tts(text: &str, dest: &PathBuf) -> Result<(), String> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("Mozilla/5.0")
@@ -491,6 +564,7 @@ fn download_tts(text: &str, dest: &PathBuf) -> Result<(), String> {
 }
 
 /// Ensure a phrase has a cached MP3 file, download if missing
+#[cfg(desktop)]
 fn ensure_cached(cache_dir: &PathBuf, text: &str) -> Result<PathBuf, String> {
     let filename = text_to_filename(text);
     let file_path = cache_dir.join(&filename);
@@ -507,6 +581,17 @@ fn ensure_cached(cache_dir: &PathBuf, text: &str) -> Result<PathBuf, String> {
 
 /// Speak by receiving parts (e.g. ["Mời số", "0 0 1", "đến", "Quầy 1"])
 /// Each part gets its own cached MP3, then all are concatenated and played as one stream
+#[cfg(mobile)]
+#[tauri::command]
+async fn speak_vietnamese(
+    _app: tauri::AppHandle,
+    _parts: Vec<String>,
+    _custom_dir: Option<String>,
+) -> Result<(), String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn speak_vietnamese(app: tauri::AppHandle, parts: Vec<String>, custom_dir: Option<String>) -> Result<(), String> {
     info!("speak_vietnamese: {} parts, custom_dir={:?}", parts.len(), custom_dir);
@@ -550,6 +635,17 @@ async fn speak_vietnamese(app: tauri::AppHandle, parts: Vec<String>, custom_dir:
 
 /// Pre-download all common TTS audio files for offline use
 /// Emits "preload-tts-progress" events: { current, total, downloaded }
+#[cfg(mobile)]
+#[tauri::command]
+async fn preload_tts(
+    _app: tauri::AppHandle,
+    _phrases: Vec<String>,
+    _custom_dir: Option<String>,
+) -> Result<u32, String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 async fn preload_tts(app: tauri::AppHandle, phrases: Vec<String>, custom_dir: Option<String>) -> Result<u32, String> {
     let cache_dir = get_tts_cache_dir(&app, custom_dir.as_deref())?;
@@ -612,6 +708,13 @@ fn get_machine_info() -> MachineInfo {
 }
 
 /// Open the app log directory in file explorer
+#[cfg(mobile)]
+#[tauri::command]
+fn open_log_dir(_app: tauri::AppHandle) -> Result<String, String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 fn open_log_dir(app: tauri::AppHandle) -> Result<String, String> {
     let log_dir = app.path().app_log_dir()
@@ -651,7 +754,7 @@ fn get_tts_cache_path(app: tauri::AppHandle, custom_dir: Option<String>) -> Resu
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::new()
                 .targets([
@@ -664,13 +767,17 @@ pub fn run() {
                 .max_file_size(5_000_000)
                 .build(),
         )
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        None,
+    ));
+
+    builder
         .invoke_handler(tauri::generate_handler![
             list_monitors,
             list_printers,
@@ -682,7 +789,8 @@ pub fn run() {
             preload_tts,
             get_tts_cache_path,
             get_machine_info,
-            open_log_dir
+            open_log_dir,
+            get_platform
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -691,6 +799,11 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn get_platform_desktop() {
+        assert_eq!(get_platform(), "desktop");
+    }
 
     #[test]
     fn filename_vietnamese_long_does_not_panic() {

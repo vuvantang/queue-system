@@ -26,6 +26,10 @@ export interface TicketPrintDeps {
   /** Reads a file by its public path (e.g. `/uploads/logo-1.png`); null if missing/unreadable. */
   readUpload: (publicPath: string) => Buffer | null;
   render: (template: string, data: TicketData, logo?: LogoFile) => Promise<RenderResult>;
+  /** First active service type (by id) with its area name, for preview sample data. */
+  firstActiveService: () => { service_name: string; area_name: string } | undefined;
+  /** Current local time. */
+  now: () => Date;
   /** Today's date as `YYYY-MM-DD` (local). */
   today: () => string;
 }
@@ -104,9 +108,19 @@ export function createTicketPrintService(deps: TicketPrintDeps) {
     cache.clear();
   }
 
-  /** Sample data for preview/validation, with the real org and first active area names. */
+  /** Sample data for preview/validation, with the real org, first active service/area names and the current date/time. */
   function sampleData(overrides?: Partial<TicketData>): TicketData {
-    return { ...SAMPLE_TICKET_DATA, org: deps.getSetting('org_name') || SAMPLE_TICKET_DATA.org, ...overrides };
+    const svc = deps.firstActiveService();
+    const n = deps.now();
+    const p2 = (v: number) => String(v).padStart(2, '0');
+    return {
+      ...SAMPLE_TICKET_DATA,
+      ...(svc ? { service: svc.service_name, area: svc.area_name } : {}),
+      org: deps.getSetting('org_name') || SAMPLE_TICKET_DATA.org,
+      date: `${p2(n.getDate())}/${p2(n.getMonth() + 1)}/${n.getFullYear()}`,
+      time: `${p2(n.getHours())}:${p2(n.getMinutes())}`,
+      ...overrides,
+    };
   }
 
   return {

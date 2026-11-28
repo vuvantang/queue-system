@@ -6,7 +6,7 @@ import { DEFAULT_TICKET_TEMPLATE } from '../templates/ticket-default.js';
 const TODAY = '2026-11-28';
 const PNG = Buffer.from('png-bytes');
 
-function setup(opts: { settings?: Record<string, string>; tickets?: (TicketRow & { status: string })[]; uploads?: Record<string, Buffer>; failTemplate?: string } = {}) {
+function setup(opts: { settings?: Record<string, string>; tickets?: (TicketRow & { status: string })[]; uploads?: Record<string, Buffer>; failTemplate?: string; firstService?: { service_name: string; area_name: string } } = {}) {
   const settings = { org_name: 'Org X', ...opts.settings };
   const tickets = opts.tickets ?? [
     { id: 1, ticket_number: '001', area_id: 1, created_at: `${TODAY} 08:05:00`, service_name: 'S', area_name: 'A1', status: 'waiting' },
@@ -26,6 +26,8 @@ function setup(opts: { settings?: Record<string, string>; tickets?: (TicketRow &
       if (template === opts.failTemplate) return { ok: false, errors: [{ message: 'boom' }] };
       return { ok: true, png: PNG };
     },
+    firstActiveService: () => opts.firstService,
+    now: () => new Date(2026, 10, 28, 9, 5),
     today: () => TODAY,
   };
   return { svc: createTicketPrintService(deps), renders, settings };
@@ -113,4 +115,17 @@ test('cache is bounded to 200 entries', async () => {
   assert.equal(renders.length, 251);
   await svc.getTicketPrintPng(250); // still cached
   assert.equal(renders.length, 251);
+});
+
+test('sampleData: ticket 003, first active service/area, current date and time', () => {
+  const { svc } = setup({ firstService: { service_name: 'Đăng ký xe', area_name: 'Khu A' } });
+  assert.deepEqual(svc.sampleData(), { ticket: '003', service: 'Đăng ký xe', area: 'Khu A', org: 'Org X', date: '28/11/2026', time: '09:05', waiting: 5, logo: null });
+});
+
+test('sampleData: falls back to sample strings when no service exists; overrides win', () => {
+  const { svc } = setup();
+  const d = svc.sampleData({ service: 'Z' });
+  assert.equal(d.service, 'Z');
+  assert.equal(d.area, 'Khu vực 1');
+  assert.equal(d.ticket, '003');
 });

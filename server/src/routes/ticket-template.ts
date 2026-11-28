@@ -21,8 +21,7 @@ function validTemplate(v: unknown): v is string {
 }
 
 function realSample(overrides?: Partial<TicketData>): TicketData {
-  const area = db.prepare('SELECT name FROM areas WHERE is_active = 1 ORDER BY id LIMIT 1').get() as { name: string } | undefined;
-  return sampleData({ ...(area ? { area: area.name } : {}), ...overrides });
+  return sampleData(overrides);
 }
 
 /** Only string/number fields known to the template are taken from the client's preview data. */

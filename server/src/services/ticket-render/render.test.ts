@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { renderTicket, shutdownRenderer, rendererPid, type LogoFile } from './index.js';
 import { DEFAULT_TICKET_TEMPLATE, SAMPLE_TICKET_DATA } from '../../templates/ticket-default.js';
+import { MAX_TICKET_HEIGHT_PX, PAPER_WIDTH_PX } from './limits.js';
 
 after(() => shutdownRenderer());
 
@@ -128,4 +129,20 @@ test('logo is available at d.logo', async () => {
 test('logo does not leak into a later render without logo', async () => {
   const r = await renderTicket('#image("/logo.png")', SAMPLE_TICKET_DATA);
   assert.equal(r.ok, false);
+});
+
+test('page too tall after scaling to 576 px is rejected before rasterizing', async () => {
+  const r = await renderTicket('#set page(width: 10pt, height: 200pt, margin: 0pt)\nx', SAMPLE_TICKET_DATA);
+  assert.equal(r.ok, false);
+  if (r.ok) return;
+  assert.match(r.errors[0].message, /Phiếu quá dài: cao \d+ px sau khi co về khổ 576 px \(tối đa 4000 px\)/);
+});
+
+test('default template is within the printable limits', async () => {
+  const r = await renderTicket(DEFAULT_TICKET_TEMPLATE, SAMPLE_TICKET_DATA);
+  assert.equal(r.ok, true, errText(r));
+  if (!r.ok) return;
+  const png = PNG.sync.read(r.png);
+  assert.equal(png.width, PAPER_WIDTH_PX);
+  assert.ok(png.height <= MAX_TICKET_HEIGHT_PX, `height ${png.height}`);
 });

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as ticketService from '../services/ticket.service.js';
 import { manualReset, resetArea } from '../services/reset.service.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
-import { ticketCreateLimiter } from '../middleware/rate-limit.js';
+import { ticketCreateLimiter, ticketPrintLimiter } from '../middleware/rate-limit.js';
 import { broadcast } from '../socket.js';
 import { handleCreateTicket } from './ticket-create.js';
 import { getTicketPrintPng } from '../services/ticket-print.db.js';
@@ -26,7 +26,7 @@ router.post('/', ticketCreateLimiter, (req, res) => {
 });
 
 // Public: ticket image for the thermal printer (kiosk)
-router.get('/:id/print.png', ticketCreateLimiter, async (req, res) => {
+router.get('/:id/print.png', ticketPrintLimiter, async (req, res) => {
   const id = toPosInt(req.params.id);
   let png: Buffer | null = null;
   try {

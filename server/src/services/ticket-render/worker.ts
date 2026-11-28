@@ -4,9 +4,9 @@ import path from 'node:path';
 import { NodeCompiler } from '@myriaddreamin/typst-ts-node-compiler';
 import { Resvg } from '@resvg/resvg-js';
 import { toOneBitPng } from './dither.js';
+import { MAX_TICKET_HEIGHT_PX, PAPER_WIDTH_PX } from './limits.js';
 import type { RenderResult, TemplateError, WorkerJob, WorkerReply } from './types.js';
 
-const PAPER_WIDTH_PX = 576;
 
 // server/fonts from both src/services/ticket-render and dist/services/ticket-render.
 const FONT_DIR = path.resolve(__dirname, '../../../fonts');
@@ -39,6 +39,25 @@ function toTemplateErrors(diags: any[]): TemplateError[] {
   return errors;
 }
 
+/** Width/height of the root <svg> (Typst emits viewBox and width/height in px). */
+function svgSize(svg: string): { w: number; h: number } | null {
+  const tag = /<svg\b[^>]*>/.exec(svg)?.[0] ?? '';
+  const num = (name: string) => {
+    const m = new RegExp(`\\s${name}="([0-9.]+)(?:px)?"`).exec(tag);
+    return m ? Number(m[1]) : NaN;
+  };
+  let w = num('width');
+  let h = num('height');
+  if (!(w > 0 && h > 0)) {
+    const vb = /viewBox="[-0-9.]+[ ,]+[-0-9.]+[ ,]+([0-9.]+)[ ,]+([0-9.]+)"/.exec(tag);
+    if (vb) {
+      w = Number(vb[1]);
+      h = Number(vb[2]);
+    }
+  }
+  return w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h) ? { w, h } : null;
+}
+
 function render(job: WorkerJob): RenderResult {
   const logoPath = job.logo ? path.join(ROOT, `logo.${job.logo.ext}`) : null;
   try {
@@ -63,6 +82,15 @@ function render(job: WorkerJob): RenderResult {
     const doc = res.result;
     if (!doc) return { ok: false, errors: [{ message: 'Mẫu không tạo ra trang nào' }] };
     const svg = compiler.svg(doc);
+    const dims = svgSize(svg);
+    if (!dims) return { ok: false, errors: [{ message: 'Không xác định được khổ giấy của phiếu' }] };
+    const scaledH = Math.ceil((dims.h * PAPER_WIDTH_PX) / dims.w);
+    if (scaledH > MAX_TICKET_HEIGHT_PX) {
+      return {
+        ok: false,
+        errors: [{ message: `Phiếu quá dài: cao ${scaledH} px sau khi co về khổ ${PAPER_WIDTH_PX} px (tối đa ${MAX_TICKET_HEIGHT_PX} px)` }],
+      };
+    }
     const img = new Resvg(svg, {
       fitTo: { mode: 'width', value: PAPER_WIDTH_PX },
       background: 'white',

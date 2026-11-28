@@ -25,7 +25,7 @@ export const DEFAULT_TICKET_TEMPLATE = `#let d = json(bytes(sys.inputs.data))
 `;
 
 export const SAMPLE_TICKET_DATA: TicketData = {
-  ticket: 'A042',
+  ticket: '003',
   service: 'Khám bệnh',
   area: 'Khu vực 1',
   org: 'Bệnh viện Đa khoa',

@@ -9,6 +9,8 @@ export type { LogoFile, RenderResult, TemplateError, TicketData } from './types.
 const MAX_TEMPLATE_BYTES = 50 * 1024;
 const RENDER_TIMEOUT_MS = 3000;
 
+const CHILD_ENV_ALLOW = new Set(['PATH', 'SystemRoot', 'WINDIR', 'TMPDIR', 'TEMP', 'TMP', 'LANG']);
+
 type Renderer = { child: ChildProcess; base: string };
 
 let renderer: Renderer | null = null;
@@ -28,8 +30,13 @@ function spawnRenderer(): Renderer {
   // Typst downloads @preview packages through a native HTTP client that honours the proxy
   // variables: point them at a dead port. Set ONLY in the child's env, never in this process.
   const deadProxy = 'http://127.0.0.1:9';
+  // Allowlist (not process.env) so secrets such as JWT_SECRET never reach the child.
+  const inherited: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && (CHILD_ENV_ALLOW.has(k) || k.startsWith('LC_'))) inherited[k] = v;
+  }
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...inherited,
     HOME: home,
     USERPROFILE: home,
     XDG_CACHE_HOME: path.join(home, 'cache'),

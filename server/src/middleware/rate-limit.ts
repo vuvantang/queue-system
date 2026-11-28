@@ -138,3 +138,11 @@ export const ticketCreateLimiter = createRateLimiter({
   message: 'Lấy số quá nhanh. Vui lòng chờ một chút rồi thử lại.',
   keys: req => [`ip:${clientIp(req)}`],
 });
+
+/** Ticket image download for printing (kiosk print station): per IP, separate from ticket creation. */
+export const ticketPrintLimiter = createRateLimiter({
+  windowMs: envInt('PRINT_RATE_WINDOW_MS', 60 * 1000),
+  max: envInt('PRINT_RATE_MAX_PER_IP', 120),
+  message: 'In phiếu quá nhanh. Vui lòng chờ một chút rồi thử lại.',
+  keys: req => [`ip:${clientIp(req)}`],
+});

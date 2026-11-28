@@ -754,19 +754,24 @@ fn get_tts_cache_path(app: tauri::AppHandle, custom_dir: Option<String>) -> Resu
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let log_builder = tauri_plugin_log::Builder::new()
+        .targets([
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::LogDir { file_name: None }),
+            Target::new(TargetKind::Webview),
+        ])
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .rotation_strategy(RotationStrategy::KeepSome(5))
+        .max_file_size(5_000_000);
+
+    // On Android the default (Trace) level feeds back on itself: every record sent
+    // to the Webview target goes through JNI, and the `jni` crate logs each call at
+    // Trace — an endless log storm that freezes the UI. Cap the level on mobile.
+    #[cfg(mobile)]
+    let log_builder = log_builder.level(log::LevelFilter::Info);
+
     let builder = tauri::Builder::default()
-        .plugin(
-            tauri_plugin_log::Builder::new()
-                .targets([
-                    Target::new(TargetKind::Stdout),
-                    Target::new(TargetKind::LogDir { file_name: None }),
-                    Target::new(TargetKind::Webview),
-                ])
-                .timezone_strategy(TimezoneStrategy::UseLocal)
-                .rotation_strategy(RotationStrategy::KeepSome(5))
-                .max_file_size(5_000_000)
-                .build(),
-        )
+        .plugin(log_builder.build())
         .plugin(tauri_plugin_dialog::init());
 
     // Autostart, updater and relaunch are desktop-only (tablets are managed via APK).

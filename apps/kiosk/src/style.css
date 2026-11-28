@@ -944,6 +944,28 @@ body {
   border-color: var(--accent-green);
 }
 
+/* Print-station code inputs (desktop relay + tablet target) */
+#settings-print-station,
+#settings-target-station {
+  display: block;
+  width: 100%;
+  height: 36px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 14px;
+  outline: none;
+  transition: border-color var(--dur-fast) ease;
+}
+
+#settings-print-station:focus,
+#settings-target-station:focus {
+  border-color: var(--accent-green);
+}
+
 /* TTS cache info */
 .tts-cache-info {
   font-size: 11px;
@@ -1195,7 +1217,8 @@ html:not(.is-mobile) .mobile-only { display: none !important; }
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
-.is-mobile .settings-card input[type="text"] { min-height: 64px; font-size: 20px; }
+.is-mobile .settings-card input[type="text"],
+.is-mobile #settings-target-station { min-height: 64px; font-size: 20px; }
 .is-mobile .settings-card .btn-primary,
 .is-mobile .settings-card .btn-secondary,
 .is-mobile .settings-card .btn-logout { min-height: 64px; font-size: 18px; }

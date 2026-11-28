@@ -78,4 +78,5 @@ SQLite via better-sqlite3 (synchronous, transactions for atomicity). Key tables:
 - Vietnamese UI throughout (error messages, labels, announcements)
 - Server TypeScript uses NodeNext module resolution with `.js` extensions in imports
 - Tauri frontends are vanilla TypeScript + Vite (no React/Vue)
-- Ticket number format: `{prefix}{number padded to 3 digits}` (e.g., A001, B042)
+- Ticket number format: number padded to 3 digits, shared across all service types of an area (e.g., 001, 042) — `formatTicketNumber` ignores the service prefix
+- Kiosk also builds for Android tablets (`npx tauri android build`): UI-only mode (`get_platform` → `"mobile"`), printing is relayed to a desktop Kiosk "print station" via server `ticket:print`

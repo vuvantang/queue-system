@@ -243,6 +243,12 @@
           "markdownDescription": "Enables the print_ticket command without any pre-configured scope."
         },
         {
+          "description": "Enables the print_ticket_from_server command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-print-ticket-from-server",
+          "markdownDescription": "Enables the print_ticket_from_server command without any pre-configured scope."
+        },
+        {
           "description": "Enables the speak_vietnamese command without any pre-configured scope.",
           "type": "string",
           "const": "allow-speak-vietnamese",
@@ -313,6 +319,12 @@
           "type": "string",
           "const": "deny-print-ticket",
           "markdownDescription": "Denies the print_ticket command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the print_ticket_from_server command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-print-ticket-from-server",
+          "markdownDescription": "Denies the print_ticket_from_server command without any pre-configured scope."
         },
         {
           "description": "Denies the speak_vietnamese command without any pre-configured scope.",

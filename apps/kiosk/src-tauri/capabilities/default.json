@@ -23,6 +23,7 @@
     "allow-get-tts-cache-path",
     "allow-get-machine-info",
     "allow-open-log-dir",
-    "allow-get-platform"
+    "allow-get-platform",
+    "allow-print-ticket-from-server"
   ]
 }

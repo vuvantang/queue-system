@@ -1,3 +1,6 @@
+#[cfg(desktop)]
+mod escpos;
+
 use serde::Serialize;
 use tauri::Manager;
 #[cfg(desktop)]
@@ -280,6 +283,95 @@ async fn open_tv_window(
 #[tauri::command]
 fn close_tv_window(_app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
+}
+
+// ─── Print ticket image (ESC/POS raster from server PNG) ───
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn print_ticket_from_server(
+    _server_url: String,
+    _ticket_id: u64,
+    _mode: String,
+    _printer_name: Option<String>,
+    _host: Option<String>,
+    _port: Option<u16>,
+) -> Result<(), String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+#[cfg(desktop)]
+const MAX_TICKET_PNG_BYTES: usize = 2 * 1024 * 1024;
+
+#[cfg(desktop)]
+fn fetch_ticket_png(server_url: &url::Url, ticket_id: u64) -> Result<Vec<u8>, String> {
+    let url = server_url
+        .join(&format!("/api/tickets/{}/print.png", ticket_id))
+        .map_err(|e| format!("URL không hợp lệ: {}", e))?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| format!("HTTP client error: {}", e))?;
+    let resp = client.get(url).send().map_err(|e| format!("Không tải được ảnh phiếu: {}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("Tải ảnh phiếu thất bại (HTTP {})", resp.status()));
+    }
+    let bytes = resp.bytes().map_err(|e| format!("Không đọc được ảnh phiếu: {}", e))?;
+    if bytes.is_empty() || bytes.len() > MAX_TICKET_PNG_BYTES {
+        return Err("Ảnh phiếu không hợp lệ".to_string());
+    }
+    Ok(bytes.to_vec())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn print_ticket_from_server(
+    server_url: String,
+    ticket_id: u64,
+    mode: String,
+    printer_name: Option<String>,
+    host: Option<String>,
+    port: Option<u16>,
+) -> Result<(), String> {
+    let base = validate_http_url(&server_url)?;
+    // Validate the destination before doing any network work.
+    enum Dest {
+        Network(String, u16),
+        Windows(String),
+    }
+    let dest = match mode.as_str() {
+        "network" => {
+            let host = host.unwrap_or_default();
+            escpos::validate_host(&host)?;
+            let port = port.unwrap_or(9100);
+            if port == 0 {
+                return Err("Cổng máy in không hợp lệ".to_string());
+            }
+            Dest::Network(host, port)
+        }
+        "windows" => {
+            let name = printer_name.unwrap_or_default();
+            validate_printer_name(&name)?;
+            Dest::Windows(name)
+        }
+        _ => return Err("Chế độ in không hợp lệ".to_string()),
+    };
+    info!("print_ticket_from_server: ticket={}, mode={}", ticket_id, mode);
+
+    tokio::task::spawn_blocking(move || {
+        let png = fetch_ticket_png(&base, ticket_id)?;
+        let data = escpos::png_to_escpos(&png)?;
+        match dest {
+            Dest::Network(h, p) => escpos::send_network(&h, p, &data),
+            Dest::Windows(n) => escpos::send_windows_raw(&n, &data),
+        }
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+    .map_err(|e| {
+        error!("print_ticket_from_server failed: {}", e);
+        e
+    })
 }
 
 // ─── Print ticket ───
@@ -804,7 +896,8 @@ pub fn run() {
             get_tts_cache_path,
             get_machine_info,
             open_log_dir,
-            get_platform
+            get_platform,
+            print_ticket_from_server
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

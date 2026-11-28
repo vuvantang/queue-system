@@ -253,6 +253,10 @@ Server chạy tại: `http://localhost:3000`
 | `PORT` | Cổng HTTP (mặc định `3000`). |
 | `TZ` | Múi giờ dùng cho reset số hằng ngày và giờ in trên phiếu. Image Docker mặc định `Asia/Ho_Chi_Minh`. |
 | `PRINT_RATE_MAX_PER_IP` / `PRINT_RATE_WINDOW_MS` | (Tuỳ chọn) Giới hạn tần suất `GET /api/tickets/:id/print.png` (mặc định 120 lần/phút/IP). |
+| `MAX_WAITING_PER_AREA` | (Tuỳ chọn) Số phiếu đang chờ tối đa trong ngày của mỗi khu vực (mặc định `500`). Vượt quá, kiosk báo "Hàng chờ đã đầy". |
+| `RELAY_RATE_MAX_PER_STATION` / `RELAY_RATE_WINDOW_MS` | (Tuỳ chọn) Số lệnh in relay tối đa cho mỗi trạm in (mặc định 20 lần/phút/trạm, không phụ thuộc IP). Vượt quá, phiếu vẫn được tạo nhưng không in qua trạm. |
+| `PUBLIC_READ_RATE_MAX_PER_IP` / `PUBLIC_READ_RATE_WINDOW_MS` | (Tuỳ chọn) Giới hạn `GET /api/areas/:id/queue` (mặc định 300 lần/phút/IP). |
+| `SOCKET_MAX_PER_IP` / `SOCKET_STATUS_BURST` / `SOCKET_STATUS_PER_SEC` | (Tuỳ chọn) Số kết nối Socket.IO tối đa mỗi IP (mặc định 30) và tần suất `request:status` mỗi kết nối (mặc định burst 10, 2 lần/giây; yêu cầu vượt mức được gộp lại và trả sau). |
 
 ### Cài đặt Kiosk và Counter
 
@@ -260,6 +264,8 @@ Server chạy tại: `http://localhost:3000`
 2. Chạy file cài đặt
 3. Mở ứng dụng, nhập địa chỉ server (ví dụ: `http://192.168.1.100:3000`)
 4. Đăng nhập bằng tài khoản admin hoặc staff
+
+> Kiosk ghi nhớ server đã cấu hình. Muốn **đổi sang server khác**, operator phải đăng nhập được trên **server hiện tại** (và cả server mới); nếu server cũ không còn, cần xoá dữ liệu ứng dụng Kiosk để cấu hình lại từ đầu. Khi mất kết nối lúc khởi động, Kiosk tự thử kết nối lại thay vì cho đổi server.
 
 ### Mở TV Display
 

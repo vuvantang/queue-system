@@ -1,12 +1,22 @@
 import { Server as HttpServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import db from './db.js';
-import { getQueueStatus } from './services/ticket.service.js';
+import { getQueueStatusCached, invalidateQueueStatus } from './services/ticket.service.js';
 import { isOriginAllowed } from './middleware/origin.js';
+import { TokenBucket, envInt } from './utils/throttle.js';
 
 let io: Server;
 
 const MAX_AREA_ROOMS_PER_SOCKET = 5;
+// Anonymous clients: cap concurrent sockets per IP and the rate of queue snapshot requests per socket.
+const MAX_SOCKETS_PER_IP = envInt('SOCKET_MAX_PER_IP', 30);
+const STATUS_BURST = envInt('SOCKET_STATUS_BURST', 10);
+const STATUS_REFILL_PER_SEC = envInt('SOCKET_STATUS_PER_SEC', 2);
+const socketsPerIp = new Map<string, number>();
+
+function clientIp(socket: Socket): string {
+  return socket.handshake.address || 'unknown';
+}
 
 /** Coerce a client-supplied area id to the id of an existing area, or null. */
 function toAreaId(value: unknown): number | null {
@@ -33,8 +43,41 @@ export function initSocket(server: HttpServer): Server {
     allowRequest: (req, cb) => cb(null, isOriginAllowed(req.headers.origin, req.headers.host)),
   });
 
+  io.use((socket, next) => {
+    const ip = clientIp(socket);
+    const n = socketsPerIp.get(ip) ?? 0;
+    if (n >= MAX_SOCKETS_PER_IP) { next(new Error('Quá nhiều kết nối')); return; }
+    socketsPerIp.set(ip, n + 1);
+    socket.on('disconnect', () => {
+      const left = (socketsPerIp.get(ip) ?? 1) - 1;
+      if (left <= 0) socketsPerIp.delete(ip); else socketsPerIp.set(ip, left);
+    });
+    next();
+  });
+
   io.on('connection', (socket: Socket) => {
     console.log(`Client connected: ${socket.id}`);
+
+    // Rate-limit queue snapshots per socket. Requests over budget are coalesced into
+    // one deferred snapshot per area, so legitimate clients still end up up to date.
+    const bucket = new TokenBucket(STATUS_BURST, STATUS_REFILL_PER_SEC);
+    const pending = new Map<number, NodeJS.Timeout>();
+    const sendStatus = (areaId: number) => {
+      if (pending.has(areaId)) return;
+      if (!bucket.take()) {
+        pending.set(areaId, setTimeout(() => {
+          pending.delete(areaId);
+          if (socket.connected) sendStatus(areaId);
+        }, Math.max(50, bucket.msUntilToken())));
+        return;
+      }
+      try {
+        socket.emit('queue:status', getQueueStatusCached(areaId));
+      } catch (err) {
+        console.error('Error getting queue status:', err);
+      }
+    };
+    socket.on('disconnect', () => { for (const t of pending.values()) clearTimeout(t); pending.clear(); });
 
     // Client joins an area room
     socket.on('join:area', (rawAreaId: unknown) => {
@@ -48,11 +91,7 @@ export function initSocket(server: HttpServer): Server {
       }
 
       // Send current queue status
-      try {
-        socket.emit('queue:status', getQueueStatus(areaId));
-      } catch (err) {
-        console.error('Error getting queue status:', err);
-      }
+      sendStatus(areaId);
     });
 
     socket.on('leave:area', (rawAreaId: unknown) => {
@@ -63,11 +102,7 @@ export function initSocket(server: HttpServer): Server {
     socket.on('request:status', (rawAreaId: unknown) => {
       const areaId = toAreaId(rawAreaId);
       if (areaId === null) return;
-      try {
-        socket.emit('queue:status', getQueueStatus(areaId));
-      } catch (err) {
-        console.error('Error getting queue status:', err);
-      }
+      sendStatus(areaId);
     });
 
     socket.on('disconnect', () => {
@@ -79,6 +114,9 @@ export function initSocket(server: HttpServer): Server {
 }
 
 export function broadcast(room: string, event: string, data: any): void {
+  // Any event broadcast to an area means its queue changed: drop the cached snapshot.
+  if (room === 'all') invalidateQueueStatus();
+  else if (room.startsWith('area:')) invalidateQueueStatus(Number(room.slice(5)));
   if (!io) return;
 
   if (room === 'all') {

@@ -1,6 +1,17 @@
 import db from '../db.js';
 import { checkAndResetIfNewDay } from './reset.service.js';
 import type { Ticket, ServiceType, Counter, Area, QueueStatus } from '../types.js';
+import { envInt } from '../utils/throttle.js';
+
+/** Upper bound on today's waiting tickets per area, so anonymous ticket creation cannot grow the queue without limit. */
+export const MAX_WAITING_PER_AREA = envInt('MAX_WAITING_PER_AREA', 500);
+
+/** Error carrying an HTTP status for the route layer. */
+export class TicketError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
 
 function formatTicketNumber(_prefix: string, num: number): string {
   return String(num).padStart(3, '0');
@@ -20,6 +31,13 @@ export function createTicket(serviceTypeId: number): Ticket {
     if (!st) throw new Error('Loại dịch vụ không tồn tại hoặc đã tắt');
 
     const area = db.prepare('SELECT * FROM areas WHERE id = ?').get(st.area_id) as Area;
+
+    const waitingNow = db.prepare(
+      `SELECT COUNT(*) as count FROM tickets WHERE area_id = ? AND status = 'waiting' AND date(created_at) = ?`
+    ).get(st.area_id, today) as { count: number };
+    if (waitingNow.count >= MAX_WAITING_PER_AREA) {
+      throw new TicketError('Hàng chờ đã đầy. Vui lòng chờ gọi bớt số rồi lấy lại.', 429);
+    }
 
     // Next number = highest number issued today in this area + 1 (never a count, so deletions
     // cannot cause a number to be handed out twice). The per-area counter guards against reuse
@@ -117,6 +135,29 @@ export function skipTicket(ticketId: number): Ticket {
   const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(ticketId) as Ticket | undefined;
   if (!ticket) throw new Error('Vé không tồn tại');
   return ticket;
+}
+
+// Short-lived per-area snapshot cache for the public (anonymous) queue reads.
+// Invalidated whenever a ticket event is broadcast to the area; the TTL covers
+// changes that are not broadcast (e.g. admin edits, daily reset).
+const QUEUE_CACHE_TTL_MS = 1000;
+const queueCache = new Map<number, { at: number; day: string; status: QueueStatus }>();
+
+export function invalidateQueueStatus(areaId?: number): void {
+  if (areaId === undefined) queueCache.clear();
+  else queueCache.delete(areaId);
+}
+
+/** Cached getQueueStatus for public readers (Socket.IO, HTTP). */
+export function getQueueStatusCached(areaId: number): QueueStatus {
+  const now = Date.now();
+  const day = new Date().toLocaleDateString('en-CA');
+  const hit = queueCache.get(areaId);
+  if (hit && hit.day === day && now - hit.at < QUEUE_CACHE_TTL_MS) return hit.status;
+  const status = getQueueStatus(areaId);
+  if (queueCache.size > 1000) queueCache.clear();
+  queueCache.set(areaId, { at: now, day, status });
+  return status;
 }
 
 export function getQueueStatus(areaId: number): QueueStatus {

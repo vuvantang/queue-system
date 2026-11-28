@@ -1183,10 +1183,10 @@ html:not(.is-mobile) .mobile-only { display: none !important; }
 }
 
 /* ─── Touch sizing (tablet) ─── */
-.service-btn { min-height: 64px; }
-.service-btn .prefix { font-size: clamp(56px, 10vmin, 120px); }
-.service-btn .name { font-size: clamp(18px, 3vmin, 30px); }
-#ticket-result-number { font-size: clamp(120px, 24vmin, 230px); }
+.is-mobile .service-btn { min-height: 64px; }
+.is-mobile .service-btn .prefix { font-size: clamp(56px, 10vmin, 120px); }
+.is-mobile .service-btn .name { font-size: clamp(18px, 3vmin, 30px); }
+.is-mobile #ticket-result-number { font-size: clamp(120px, 24vmin, 230px); }
 
 .is-mobile .settings-card {
   width: min(560px, 100%);

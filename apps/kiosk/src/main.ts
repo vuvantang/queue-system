@@ -804,6 +804,8 @@ async function handleTakeNumber(serviceTypeId: number) {
 
     ticketResultNumber.textContent = ticket.ticket_number;
     resultWaitingCount.textContent = String(status.waiting_count);
+    document.getElementById('ticket-pickup-hint')!.classList.toggle(
+      'hidden', !(mobile && localStorage.getItem('kiosk_target_station')));
     showTicketResult();
 
     if (!mobile && localStorage.getItem('kiosk_auto_print') !== 'false') {

@@ -402,14 +402,17 @@ Pipeline sẽ:
 
 ### Thiết lập ký APK Android (một lần)
 
-Keystore dùng để ký APK tablet. Chạy một lần trên máy local:
+Keystore dùng để ký APK tablet. Chạy một lần trong **cửa sổ Terminal thật** (script cần TTY để hỏi mật khẩu):
 
 ```bash
-scripts/android-keystore.sh          # hỏi mật khẩu tương tác (không để mật khẩu trên dòng lệnh)
-scripts/android-keystore.sh <out-dir> # hoặc chọn thư mục đích (phải nằm ngoài repo)
+scripts/android-keystore.sh --gh           # khuyên dùng: tạo keystore + đặt thẳng 4 secret bằng gh
+scripts/android-keystore.sh                # chỉ in 4 dòng NAME=value để dán tay vào GitHub
+scripts/android-keystore.sh --gh <out-dir> # chọn thư mục đích (phải nằm ngoài repo)
 ```
 
-Mặc định keystore được tạo trong `~/.bamso-keys/` (quyền 700); script từ chối thư mục nằm trong git worktree. Hãy sao lưu thư mục này. Script tạo file `bamso-kiosk.jks` (alias `bamso-kiosk`) và in ra 4 dòng để thêm vào **GitHub repository secrets** (Settings → Secrets and variables → Actions):
+> Không dùng `gh secret set -f <file>` / `-f <(...)`: định dạng dotenv làm sai mật khẩu có ký tự đặc biệt (`$ # ' " \`), và `<(...)` chạy script ở nền nên không nhập được mật khẩu. `--gh` đưa từng giá trị qua stdin nên giữ nguyên.
+
+Mặc định keystore được tạo trong `~/.bamso-keys/` (quyền 700); script từ chối thư mục nằm trong git worktree. Hãy sao lưu keystore và mật khẩu (ví dụ Keychain/trình quản lý mật khẩu). Script tạo file `bamso-kiosk.jks` (alias `bamso-kiosk`) và đặt (hoặc in ra) 4 **GitHub repository secrets** (Settings → Secrets and variables → Actions):
 
 | Secret | Nội dung |
 |--------|----------|

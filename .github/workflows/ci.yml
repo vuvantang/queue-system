@@ -122,6 +122,7 @@ jobs:
           name: kiosk-windows-nsis
           path: apps/kiosk/src-tauri/target/release/bundle/nsis/*.exe
           retention-days: 14
+          if-no-files-found: error
 
       - name: Upload Counter installer
         if: github.event_name == 'push'
@@ -130,6 +131,7 @@ jobs:
           name: counter-windows-nsis
           path: apps/counter/src-tauri/target/release/bundle/nsis/*.exe
           retention-days: 14
+          if-no-files-found: error
 
   # ─── Android tablet APK (x86 / x86_64) ───
   android:
@@ -212,6 +214,7 @@ jobs:
           name: kiosk-tablet-apk
           path: apps/kiosk/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           retention-days: 14
+          if-no-files-found: error
 
       - name: Cleanup signing material
         if: always() && github.event_name == 'push'

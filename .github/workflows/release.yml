@@ -17,7 +17,8 @@ on:
 #     - Required reviewers: bật, chọn người duyệt
 #     - Deployment branches and tags: chỉ cho phép tag `v*`
 #     - Thêm 2 secret trên vào environment, rồi xoá khỏi repository secrets
-# Sau đó thêm `environment: release` vào job build-kiosk và build-counter.
+# Sau đó thêm `environment: release` vào job build-kiosk, build-counter và build-kiosk-android
+# (job Android dùng thêm 4 secret ANDROID_KEYSTORE_*/ANDROID_KEY_*).
 # (Chưa thêm sẵn vì job sẽ lỗi cho đến khi environment được tạo.)
 # Nên bật thêm tag protection / ruleset cho `v*`.
 permissions: {}
@@ -152,6 +153,7 @@ jobs:
         with:
           name: kiosk-nsis
           path: apps/kiosk/src-tauri/target/release/bundle/nsis/
+          if-no-files-found: error
 
   # ─── Build Counter Windows NSIS ───
   build-counter:
@@ -234,11 +236,134 @@ jobs:
         with:
           name: counter-nsis
           path: apps/counter/src-tauri/target/release/bundle/nsis/
+          if-no-files-found: error
+
+  # ─── Build Kiosk Android tablet APK (đã ký) ───
+  build-kiosk-android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # TODO(owner): environment: release   (xem ghi chú đầu file)
+    env:
+      ANDROID_GEN_DIR: apps/kiosk/src-tauri/gen/android
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Extract version
+        id: tag
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Invalid version tag: $GITHUB_REF"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Update version from tag
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::Invalid version"; exit 1; }
+          # tauri.conf.json
+          jq --arg v "$VERSION" '.version = $v' apps/kiosk/src-tauri/tauri.conf.json > tmp.json && mv tmp.json apps/kiosk/src-tauri/tauri.conf.json
+          # Cargo.toml
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" apps/kiosk/src-tauri/Cargo.toml
+          # package.json
+          jq --arg v "$VERSION" '.version = $v' apps/kiosk/package.json > tmp.json && mv tmp.json apps/kiosk/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+
+      - name: Setup Java
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (2026-10-16)
+        with:
+          toolchain: stable
+          targets: i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/kiosk/src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets:$missing"
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > "$ANDROID_GEN_DIR/key.properties"
+
+      - name: Build tablet APK
+        working-directory: apps/kiosk
+        run: npx tauri android build --apk --target i686 x86_64
+
+      - name: Collect signed APK
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$ANDROID_GEN_DIR/app/build/outputs/apk"
+          find "$out" -name '*.apk' -type f
+          signed="$out/universal/release/app-universal-release.apk"
+          if [ ! -s "$signed" ]; then
+            echo "::error::Signed APK not found: $signed (unsigned-only output means signing failed)"
+            exit 1
+          fi
+          mkdir -p release-apk
+          cp "$signed" "release-apk/kiosk-tablet-${VERSION}.apk"
+
+      - name: Upload tablet APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kiosk-android
+          path: release-apk/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Cleanup signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" "$ANDROID_GEN_DIR/key.properties"
 
   # ─── Create GitHub Release + Update manifests ───
   release:
     runs-on: ubuntu-latest
-    needs: [build-kiosk, build-counter]
+    needs: [build-kiosk, build-counter, build-kiosk-android]
     permissions:
       contents: write
     steps:
@@ -265,12 +390,20 @@ jobs:
           name: counter-nsis
           path: counter-nsis
 
+      - name: Download kiosk Android APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: kiosk-android
+          path: kiosk-android
+
       - name: Debug artifacts
         run: |
           echo "=== kiosk-nsis ==="
           find kiosk-nsis -type f || true
           echo "=== counter-nsis ==="
           find counter-nsis -type f || true
+          echo "=== kiosk-android ==="
+          find kiosk-android -type f || true
 
       - name: Prepare release assets
         id: assets
@@ -309,6 +442,14 @@ jobs:
             fi
           done
           [ "$missing" -eq 0 ] || exit 1
+
+          # APK tablet (đã ký) — bắt buộc phải có
+          KIOSK_APK=$(find kiosk-android -name "*.apk" -type f 2>/dev/null | head -1)
+          if [ -z "$KIOSK_APK" ] || [ ! -s "$KIOSK_APK" ]; then
+            echo "::error::KIOSK_APK not found or empty"
+            exit 1
+          fi
+          echo "KIOSK_APK=$KIOSK_APK"
 
           # Đọc signatures
           KIOSK_SIG_CONTENT=$(cat "$KIOSK_SIG")
@@ -356,6 +497,7 @@ jobs:
           cp "$KIOSK_ZIP" "release-assets/${KIOSK_ZIP_RELEASE}"
           if [ -n "$COUNTER_EXE" ]; then cp "$COUNTER_EXE" "release-assets/${COUNTER_EXE_RELEASE}"; fi
           cp "$COUNTER_ZIP" "release-assets/${COUNTER_ZIP_RELEASE}"
+          cp "$KIOSK_APK" "release-assets/kiosk-tablet-${VERSION}.apk"
           cp kiosk-update.json counter-update.json release-assets/
 
           echo "=== release-assets ==="

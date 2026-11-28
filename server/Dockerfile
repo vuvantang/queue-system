@@ -38,6 +38,7 @@ RUN apk add --no-cache libstdc++
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/package.json ./
+COPY fonts/ ./fonts/
 COPY public/ ./public/
 
 # The app runs as the unprivileged `node` user (uid 1000). data/ (SQLite DB and

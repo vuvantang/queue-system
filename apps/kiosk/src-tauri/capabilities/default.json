@@ -24,6 +24,7 @@
     "allow-get-machine-info",
     "allow-open-log-dir",
     "allow-get-platform",
-    "allow-print-ticket-from-server"
+    "allow-print-ticket-from-server",
+    "allow-print-ticket-text-network"
   ]
 }

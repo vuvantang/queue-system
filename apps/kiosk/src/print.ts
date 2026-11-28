@@ -147,7 +147,25 @@ export async function printTicket(opts: PrintTicketOptions): Promise<'image' | '
     return 'image';
   } catch (err) {
     log.warn('Image print failed for ' + opts.ticketNumber + ', using text fallback: ' + String(err));
-    await printTicketThermal(opts.ticketNumber, opts.orgName, opts.waitingCount);
+    if (localStorage.getItem('kiosk_printer_mode') === 'network') {
+      // Network printer: send the text ticket straight to it, never open a browser/OS print dialog.
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const port = parseInt(localStorage.getItem('kiosk_printer_port') || '9100', 10);
+        await invoke('print_ticket_text_network', {
+          host: localStorage.getItem('kiosk_printer_host') || '',
+          port: Number.isInteger(port) ? port : 9100,
+          ticketNumber: opts.ticketNumber,
+          orgName: opts.orgName,
+          waitingCount: opts.waitingCount,
+          datetime: new Date().toLocaleString('vi-VN'),
+        });
+      } catch (e2) {
+        log.error('Text fallback to network printer failed for ' + opts.ticketNumber + ': ' + String(e2));
+      }
+    } else {
+      await printTicketThermal(opts.ticketNumber, opts.orgName, opts.waitingCount);
+    }
     return 'text';
   }
 }

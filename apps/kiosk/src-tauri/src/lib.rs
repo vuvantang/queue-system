@@ -350,8 +350,11 @@ async fn print_ticket_from_server(
             Dest::Network(host, port)
         }
         "windows" => {
+            // Empty => system default printer (resolved in the blocking task).
             let name = printer_name.unwrap_or_default();
-            validate_printer_name(&name)?;
+            if !name.trim().is_empty() {
+                validate_printer_name(&name)?;
+            }
             Dest::Windows(name)
         }
         _ => return Err("Chế độ in không hợp lệ".to_string()),
@@ -363,7 +366,10 @@ async fn print_ticket_from_server(
         let data = escpos::png_to_escpos(&png)?;
         match dest {
             Dest::Network(h, p) => escpos::send_network(&h, p, &data),
-            Dest::Windows(n) => escpos::send_windows_raw(&n, &data),
+            Dest::Windows(n) => {
+                let n = if n.trim().is_empty() { escpos::default_printer()? } else { n };
+                escpos::send_windows_raw(&n, &data)
+            }
         }
     })
     .await
@@ -386,6 +392,63 @@ fn center_line(s: &str, width: usize) -> String {
         return s.to_string();
     }
     format!("{}{}", " ".repeat((width - len) / 2), s)
+}
+
+/// Plain-text ticket for thermal printers (32 chars/line for 80mm, ASCII-safe).
+#[cfg_attr(mobile, allow(dead_code))]
+fn build_ticket_text(ticket_number: &str, org_name: &str, waiting_count: u32, datetime: &str) -> String {
+    let w = 32usize;
+    let separator: String = "-".repeat(w);
+    let center = |s: &str| center_line(s, w);
+    format!(
+        "{sep}\n{org}\n{sep}\n\n{label}\n\n{ticket}\n\n{dt}\n{waiting}\n{sep}\n{hint}\n{sep}\n\n\n",
+        sep = separator,
+        org = center(org_name),
+        label = center("SO THU TU"),
+        ticket = center(ticket_number),
+        dt = center(datetime),
+        waiting = center(&format!("Dang cho: {} nguoi", waiting_count)),
+        hint = center("Vui long cho goi so"),
+    )
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn print_ticket_text_network(
+    _host: String,
+    _port: u16,
+    _ticket_number: String,
+    _org_name: String,
+    _waiting_count: u32,
+    _datetime: String,
+) -> Result<(), String> {
+    Err(MOBILE_UNSUPPORTED.to_string())
+}
+
+/// Text fallback for network (ESC/POS) printers: same layout as `print_ticket`, sent to port 9100.
+#[cfg(desktop)]
+#[tauri::command]
+async fn print_ticket_text_network(
+    host: String,
+    port: u16,
+    ticket_number: String,
+    org_name: String,
+    waiting_count: u32,
+    datetime: String,
+) -> Result<(), String> {
+    escpos::validate_host(&host)?;
+    if port == 0 {
+        return Err("Cổng máy in không hợp lệ".to_string());
+    }
+    info!("print_ticket_text_network: ticket={}, {}:{}", ticket_number, host, port);
+    let data = escpos::frame_text(&build_ticket_text(&ticket_number, &org_name, waiting_count, &datetime));
+    tokio::task::spawn_blocking(move || escpos::send_network(&host, port, &data))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+        .map_err(|e| {
+            error!("print_ticket_text_network failed: {}", e);
+            e
+        })
 }
 
 const MAX_PRINTER_NAME_LEN: usize = 200;
@@ -436,21 +499,7 @@ fn print_ticket(
         printer, ticket_number, org_name, waiting_count, datetime
     );
 
-    // Tạo nội dung plain text cho máy in nhiệt (32 ký tự/dòng cho 80mm)
-    let w = 32usize;
-    let separator: String = "-".repeat(w);
-    let center = |s: &str| center_line(s, w);
-
-    let text = format!(
-        "{sep}\n{org}\n{sep}\n\n{label}\n\n{ticket}\n\n{dt}\n{waiting}\n{sep}\n{hint}\n{sep}\n\n\n",
-        sep = separator,
-        org = center(&org_name),
-        label = center("SO THU TU"),
-        ticket = center(&ticket_number),
-        dt = center(&datetime),
-        waiting = center(&format!("Dang cho: {} nguoi", waiting_count)),
-        hint = center("Vui long cho goi so"),
-    );
+    let text = build_ticket_text(&ticket_number, &org_name, waiting_count, &datetime);
 
     let temp_dir = std::env::temp_dir();
     let file_path = temp_dir.join("bamso_ticket.txt");
@@ -897,7 +946,8 @@ pub fn run() {
             get_machine_info,
             open_log_dir,
             get_platform,
-            print_ticket_from_server
+            print_ticket_from_server,
+            print_ticket_text_network
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -17,6 +17,7 @@ fn main() {
             "open_log_dir",
             "get_platform",
             "print_ticket_from_server",
+            "print_ticket_text_network",
         ])),
     )
     .expect("failed to run tauri-build");

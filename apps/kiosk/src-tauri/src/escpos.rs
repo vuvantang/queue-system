@@ -91,6 +91,14 @@ pub fn validate_host(host: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Wrap plain text for a thermal printer: init, text, feed 4 lines, partial cut.
+pub fn frame_text(text: &str) -> Vec<u8> {
+    let mut out = vec![0x1B, 0x40];
+    out.extend_from_slice(text.as_bytes());
+    out.extend_from_slice(&[0x1B, 0x64, 4, 0x1D, 0x56, 66, 0]);
+    out
+}
+
 pub fn send_network(host: &str, port: u16, data: &[u8]) -> Result<(), String> {
     validate_host(host)?;
     if port == 0 {
@@ -109,6 +117,31 @@ pub fn send_network(host: &str, port: u16, data: &[u8]) -> Result<(), String> {
     stream.write_all(data).map_err(|e| format!("Gửi dữ liệu tới máy in thất bại: {}", e))?;
     stream.flush().map_err(|e| format!("Gửi dữ liệu tới máy in thất bại: {}", e))?;
     Ok(())
+}
+
+/// Name of the system default printer (Windows), or empty on other platforms
+/// where `lp` without `-d` already targets the default.
+#[cfg(windows)]
+pub fn default_printer() -> Result<String, String> {
+    use windows_sys::Win32::Graphics::Printing::GetDefaultPrinterW;
+    let mut len: u32 = 0;
+    // SAFETY: a null buffer with len 0 only queries the required length (in chars, incl. NUL).
+    unsafe { GetDefaultPrinterW(std::ptr::null_mut(), &mut len) };
+    if len == 0 {
+        return Err("Chưa đặt máy in mặc định".to_string());
+    }
+    let mut buf = vec![0u16; len as usize];
+    // SAFETY: `buf` holds `len` u16s as reported by the first call.
+    if unsafe { GetDefaultPrinterW(buf.as_mut_ptr(), &mut len) } == 0 {
+        return Err("Không lấy được máy in mặc định".to_string());
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Ok(String::from_utf16_lossy(&buf[..end]))
+}
+
+#[cfg(not(windows))]
+pub fn default_printer() -> Result<String, String> {
+    Ok(String::new())
 }
 
 #[cfg(windows)]
@@ -181,12 +214,12 @@ pub fn send_windows_raw(printer: &str, data: &[u8]) -> Result<(), String> {
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::write(&path, data).map_err(|e| format!("Không thể tạo file tạm: {}", e))?;
-    let out = std::process::Command::new("lp")
-        .arg("-d")
-        .arg(printer)
-        .args(["-o", "raw"])
-        .arg(&path)
-        .output();
+    let mut cmd = std::process::Command::new("lp");
+    // Empty name => CUPS default destination.
+    if !printer.is_empty() {
+        cmd.arg("-d").arg(printer);
+    }
+    let out = cmd.args(["-o", "raw"]).arg(&path).output();
     let _ = std::fs::remove_file(&path);
     let out = out.map_err(|e| format!("Không gọi được lệnh lp: {}", e))?;
     if out.status.success() {
@@ -321,5 +354,23 @@ mod tests {
         });
         send_network("127.0.0.1", port, &[1, 2, 3, 0x1B, 0x40]).unwrap();
         assert_eq!(h.join().unwrap(), vec![1, 2, 3, 0x1B, 0x40]);
+    }
+
+    #[test]
+    fn text_framing_sent_over_network() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            use std::io::Read;
+            let (mut s, _) = l.accept().unwrap();
+            let mut got = Vec::new();
+            s.read_to_end(&mut got).unwrap();
+            got
+        });
+        send_network("127.0.0.1", port, &frame_text("HI\n")).unwrap();
+        assert_eq!(
+            h.join().unwrap(),
+            vec![0x1B, 0x40, b'H', b'I', b'\n', 0x1B, 0x64, 4, 0x1D, 0x56, 66, 0]
+        );
     }
 }

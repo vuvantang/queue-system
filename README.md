@@ -96,7 +96,7 @@ Hệ thống gồm 4 thành phần chính:
 
 ### Yêu cầu
 
-- **Server**: Node.js 20+ hoặc Docker
+- **Server**: Node.js 24.22.3+ (bản vá bảo mật 11/2026) hoặc Docker
 - **Kiosk / Counter**: Windows 10/11 (tải file cài đặt từ GitHub Releases)
 - **TV Display**: Trình duyệt web bất kỳ (Chrome, Edge, Firefox)
 
@@ -363,7 +363,7 @@ bamso/
 
 | Thành phần | Công nghệ |
 |------------|-----------|
-| Backend | Node.js 20, Express 4, TypeScript 5 |
+| Backend | Node.js 24, Express 4, TypeScript 5 |
 | Database | SQLite (better-sqlite3), WAL mode |
 | Real-time | Socket.IO 4 |
 | Desktop Apps | Tauri 2 (Rust + TypeScript + Vite) |

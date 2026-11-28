@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Tạo keystore ký APK Kiosk (tablet) và in 4 GitHub Secrets.
-# Dùng: scripts/android-keystore.sh [out-dir]   (mặc định: $HOME/.bamso-keys)
+# Tạo keystore ký APK Kiosk (tablet) và đặt / in 4 GitHub Secrets.
+# Dùng: scripts/android-keystore.sh [--gh] [out-dir]   (mặc định: $HOME/.bamso-keys)
+#   --gh  đặt thẳng 4 secret bằng `gh secret set` (giá trị đi qua stdin, không qua
+#         file dotenv — ký tự đặc biệt như $ # ' " \ trong mật khẩu giữ nguyên).
+#         Không có --gh: in 4 dòng NAME=value để dán tay vào GitHub.
 # Mật khẩu: biến môi trường KEYSTORE_PASSWORD, hoặc nhập khi được hỏi.
 # Alias: KEY_ALIAS (mặc định bamso-kiosk).
 set -euo pipefail
 
+SET_GH=0
+if [ "${1:-}" = "--gh" ]; then SET_GH=1; shift; fi
 OUT_DIR="${1:-$HOME/.bamso-keys}"
+if [ "$SET_GH" = 1 ] && ! command -v gh >/dev/null 2>&1; then
+  echo "Lỗi: --gh cần GitHub CLI 'gh' (đã đăng nhập)." >&2
+  exit 1
+fi
 ALIAS="${KEY_ALIAS:-bamso-kiosk}"
 
 if ! command -v keytool >/dev/null 2>&1; then
@@ -62,12 +71,22 @@ keytool -genkeypair -v \
 
 echo >&2
 echo "Đã tạo keystore: $KEYSTORE" >&2
-echo "Dán 4 dòng sau vào GitHub > Settings > Secrets and variables > Actions:" >&2
-echo >&2
-echo "ANDROID_KEYSTORE_BASE64=$(base64 < "$KEYSTORE" | tr -d '\n')"
-echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-echo "ANDROID_KEY_ALIAS=$ALIAS"
-echo "ANDROID_KEY_PASSWORD=$KEYSTORE_PASSWORD"
+if [ "$SET_GH" = 1 ]; then
+  # printf is a shell builtin, so values never appear on a process argv.
+  base64 < "$KEYSTORE" | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64
+  printf '%s' "$KEYSTORE_PASSWORD" | gh secret set ANDROID_KEYSTORE_PASSWORD
+  printf '%s' "$ALIAS" | gh secret set ANDROID_KEY_ALIAS
+  printf '%s' "$KEYSTORE_PASSWORD" | gh secret set ANDROID_KEY_PASSWORD
+else
+  echo "Dán 4 giá trị sau vào GitHub > Settings > Secrets and variables > Actions" >&2
+  echo "(đừng dùng 'gh secret set -f': định dạng dotenv làm sai mật khẩu có ký tự đặc biệt;" >&2
+  echo " dùng --gh để đặt tự động):" >&2
+  echo >&2
+  echo "ANDROID_KEYSTORE_BASE64=$(base64 < "$KEYSTORE" | tr -d '\n')"
+  echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+  echo "ANDROID_KEY_ALIAS=$ALIAS"
+  echo "ANDROID_KEY_PASSWORD=$KEYSTORE_PASSWORD"
+fi
 echo >&2
 echo "CẢNH BÁO: hãy giữ bản sao keystore ở nơi an toàn (ví dụ trình quản lý mật khẩu)." >&2
 echo "Mất keystore = không thể cập nhật APK đã cài trên tablet. Không commit file này." >&2

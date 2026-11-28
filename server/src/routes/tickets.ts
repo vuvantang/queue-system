@@ -4,7 +4,7 @@ import { manualReset, resetArea } from '../services/reset.service.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
 import { ticketCreateLimiter } from '../middleware/rate-limit.js';
 import { broadcast } from '../socket.js';
-import { parsePrintStation } from '../utils/print-station.js';
+import { handleCreateTicket } from './ticket-create.js';
 
 const router = Router();
 
@@ -16,31 +16,12 @@ function toPosInt(v: unknown): number | undefined {
 
 // Public: create ticket (kiosk)
 router.post('/', ticketCreateLimiter, (req, res) => {
-  try {
-    const service_type_id = toPosInt(req.body?.service_type_id);
-    if (!service_type_id) {
-      res.status(400).json({ error: 'Thiếu loại dịch vụ' });
-      return;
-    }
-    const print_station = parsePrintStation(req.body?.print_station);
-    if (print_station === null) {
-      res.status(400).json({ error: 'Mã trạm in không hợp lệ' });
-      return;
-    }
-    const ticket = ticketService.createTicket(service_type_id);
-    const room = `area:${ticket.area_id}`;
-    broadcast(room, 'ticket:created', { ticket });
-    if (print_station) {
-      broadcast(room, 'ticket:print', {
-        ticket,
-        print_station,
-        waiting_count: ticketService.getQueueStatus(ticket.area_id).waiting_count,
-      });
-    }
-    res.status(201).json(ticket);
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
-  }
+  const result = handleCreateTicket(req.body, {
+    createTicket: ticketService.createTicket,
+    getQueueStatus: ticketService.getQueueStatus,
+    broadcast,
+  });
+  res.status(result.status).json(result.body);
 });
 
 // Staff: call next

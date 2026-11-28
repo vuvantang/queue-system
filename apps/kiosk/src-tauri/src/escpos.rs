@@ -7,6 +7,8 @@ use std::time::Duration;
 
 /// Maximum printable width in dots (80mm paper).
 pub const MAX_WIDTH: u32 = 576;
+/// Maximum ticket image height in rows (guards decode buffer allocation).
+pub const MAX_HEIGHT: u32 = 4000;
 const MAX_ROWS_PER_BLOCK: usize = 255;
 
 /// Decode a PNG (1/8-bit gray, gray+alpha, RGB, RGBA, palette) into ESC/POS
@@ -21,6 +23,9 @@ pub fn png_to_escpos(png_bytes: &[u8]) -> Result<Vec<u8>, String> {
     };
     if width == 0 || height == 0 {
         return Err("Ảnh phiếu rỗng".to_string());
+    }
+    if height > MAX_HEIGHT {
+        return Err(format!("Ảnh phiếu quá cao ({} > {})", height, MAX_HEIGHT));
     }
     if width > MAX_WIDTH {
         return Err(format!("Ảnh phiếu quá rộng ({} > {})", width, MAX_WIDTH));
@@ -109,10 +114,9 @@ pub fn send_network(host: &str, port: u16, data: &[u8]) -> Result<(), String> {
 #[cfg(windows)]
 pub fn send_windows_raw(printer: &str, data: &[u8]) -> Result<(), String> {
     use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::Graphics::Printing::{
         ClosePrinter, EndDocPrinter, EndPagePrinter, OpenPrinterW, StartDocPrinterW,
-        StartPagePrinter, WritePrinter, DOC_INFO_1W,
+        StartPagePrinter, WritePrinter, DOC_INFO_1W, PRINTER_HANDLE,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -120,7 +124,7 @@ pub fn send_windows_raw(printer: &str, data: &[u8]) -> Result<(), String> {
     }
 
     let name = wide(printer);
-    let mut handle: HANDLE = null_mut();
+    let mut handle = PRINTER_HANDLE { Value: null_mut() };
     // SAFETY: `name` is NUL-terminated and outlives the call; `handle` is a valid out pointer.
     if unsafe { OpenPrinterW(name.as_ptr(), &mut handle, null()) } == 0 {
         return Err(format!("Không mở được máy in \"{}\"", printer));
@@ -137,7 +141,7 @@ pub fn send_windows_raw(printer: &str, data: &[u8]) -> Result<(), String> {
     // SAFETY: handle is valid until ClosePrinter; `doc`, `doc_name` and `datatype`
     // outlive the calls; `data` is a valid slice of `len` bytes.
     let result = unsafe {
-        if StartDocPrinterW(handle, 1, &doc as *const DOC_INFO_1W as *const u8) == 0 {
+        if StartDocPrinterW(handle, 1, &doc) == 0 {
             Err("Không bắt đầu được tác vụ in".to_string())
         } else {
             let r = if StartPagePrinter(handle) == 0 {
@@ -169,7 +173,13 @@ pub fn send_windows_raw(printer: &str, data: &[u8]) -> Result<(), String> {
 /// Non-Windows desktop: best-effort via CUPS (`lp -o raw`).
 #[cfg(not(windows))]
 pub fn send_windows_raw(printer: &str, data: &[u8]) -> Result<(), String> {
-    let path = std::env::temp_dir().join(format!("bamso_ticket_{}.escpos", std::process::id()));
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "bamso_ticket_{}_{}.escpos",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&path, data).map_err(|e| format!("Không thể tạo file tạm: {}", e))?;
     let out = std::process::Command::new("lp")
         .arg("-d")
@@ -263,6 +273,12 @@ mod tests {
     fn rejects_wider_than_576() {
         assert!(png_to_escpos(&make_png(600, 1, &[])).is_err());
         assert!(png_to_escpos(&make_png(576, 1, &[])).is_ok());
+    }
+
+    #[test]
+    fn rejects_taller_than_4000() {
+        assert!(png_to_escpos(&make_png(8, 4001, &[])).is_err());
+        assert!(png_to_escpos(&make_png(8, 4000, &[])).is_ok());
     }
 
     #[test]

@@ -1,7 +1,9 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
-import { renderTicket, shutdownRenderer, type LogoFile } from './index.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import { renderTicket, shutdownRenderer, rendererPid, type LogoFile } from './index.js';
 import { DEFAULT_TICKET_TEMPLATE, SAMPLE_TICKET_DATA } from '../../templates/ticket-default.js';
 
 after(() => shutdownRenderer());
@@ -51,14 +53,58 @@ test('no network packages', async () => {
   assert.equal(r.ok, false);
 });
 
-test('runaway template times out (3s) and renderer recovers', async () => {
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('runaway template times out (3s), child is SIGKILLed, renderer recovers', async () => {
   const t = Date.now();
-  const r = await renderTicket('#for i in range(100000000) { let x = i * 2 }', SAMPLE_TICKET_DATA);
+  const pending = renderTicket('#for i in range(100000000) { let x = i * 2 }', SAMPLE_TICKET_DATA);
+  await new Promise((res) => setImmediate(res));
+  const pid = rendererPid();
+  assert.ok(pid !== null, 'renderer child spawned');
+  const r = await pending;
   assert.equal(r.ok, false);
   assert.match(errText(r), /quá lâu/);
   assert.ok(Date.now() - t < 5000, `took ${Date.now() - t}ms`);
+  const deadline = Date.now() + 1000;
+  while (Date.now() < deadline && isAlive(pid)) await new Promise((res) => setTimeout(res, 20));
+  assert.equal(isAlive(pid), false, 'timed-out renderer child must be dead within 1s');
   const ok = await renderTicket(DEFAULT_TICKET_TEMPLATE, SAMPLE_TICKET_DATA);
   assert.equal(ok.ok, true, errText(ok));
+});
+
+test('shutdownRenderer resolves promptly and removes tmp dirs', async () => {
+  const pid = rendererPid();
+  assert.ok(pid !== null);
+  const t = Date.now();
+  await shutdownRenderer();
+  assert.ok(Date.now() - t < 2000, `shutdown took ${Date.now() - t}ms`);
+  assert.equal(isAlive(pid), false);
+  assert.equal(rendererPid(), null);
+});
+
+test('parent process.env is not modified (no proxy leak)', async () => {
+  await renderTicket(DEFAULT_TICKET_TEMPLATE, SAMPLE_TICKET_DATA);
+  assert.notEqual(process.env.HTTPS_PROXY, 'http://127.0.0.1:9');
+  assert.notEqual(process.env.HOME, undefined);
+  assert.ok(!(process.env.HOME ?? '').includes('bamso-typst-'));
+});
+
+test('respawns do not leak tmp dirs', async () => {
+  const count = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('bamso-typst-')).length;
+  await shutdownRenderer();
+  const before = count();
+  for (let i = 0; i < 3; i++) {
+    await renderTicket(DEFAULT_TICKET_TEMPLATE, SAMPLE_TICKET_DATA);
+    await shutdownRenderer();
+  }
+  assert.equal(count(), before);
 });
 
 test('infinite recursion / loop fails fast', async () => {

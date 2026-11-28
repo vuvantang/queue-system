@@ -1,7 +1,5 @@
-// Runs inside a worker_thread: Typst compile -> SVG -> resvg -> 1-bit PNG.
-import { parentPort } from 'node:worker_threads';
-import fs from 'node:fs';
-import os from 'node:os';
+// Runs in a forked child process (so a runaway compile can be SIGKILLed):
+// Typst compile -> SVG -> resvg -> 1-bit PNG.
 import path from 'node:path';
 import { NodeCompiler } from '@myriaddreamin/typst-ts-node-compiler';
 import { Resvg } from '@resvg/resvg-js';
@@ -13,11 +11,16 @@ const PAPER_WIDTH_PX = 576;
 // server/fonts from both src/services/ticket-render and dist/services/ticket-render.
 const FONT_DIR = path.resolve(__dirname, '../../../fonts');
 
-// Empty directory used as the Typst workspace root, so templates cannot read server files.
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'bamso-typst-'));
+// Empty directory (created by the parent) used as the Typst workspace root,
+// so templates cannot read server files.
+const ROOT = process.env.BAMSO_TYPST_ROOT!;
 
 const MAIN_PATH = path.join(ROOT, 'main.typ');
 
+// KNOWN LIMITATION: typst-ts-node-compiler 0.7.0 exposes no option to disable system font
+// discovery (CompileArgs only has fontArgs/workspace/inputs), so host system fonts remain
+// usable (e.g. macOS: `#text(font: "Helvetica", fallback: false)` renders glyphs). fontPaths only
+// ADDS server/fonts. Fonts still cannot read files or reach the network; only glyph sources leak.
 const compiler = NodeCompiler.create({
   workspace: ROOT,
   fontArgs: [{ fontPaths: [FONT_DIR] }],
@@ -74,7 +77,11 @@ function render(job: WorkerJob): RenderResult {
   }
 }
 
-parentPort!.on('message', (job: WorkerJob) => {
+process.on('message', (msg: any) => {
+  // 'advanced' IPC serialization: Buffers arrive as plain Uint8Arrays.
+  const job: WorkerJob = msg;
+  if (job.logo) job.logo = { ext: job.logo.ext, bytes: Buffer.from(job.logo.bytes) };
   const reply: WorkerReply = { id: job.id, result: render(job) };
-  parentPort!.postMessage(reply);
+  process.send!(reply);
 });
+process.on('disconnect', () => process.exit(0));

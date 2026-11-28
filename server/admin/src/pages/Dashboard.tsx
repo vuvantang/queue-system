@@ -176,6 +176,7 @@ function SettingsTab() {
   };
 
   const handleDeleteLogo = async () => {
+    if (!confirm('Xóa logo hiện tại?')) return;
     try {
       await api.deleteLogo();
       setLogo('');
@@ -990,6 +991,7 @@ function UsersTab() {
   };
 
   const handleToggleActive = async (user: User) => {
+    if (!confirm(user.is_active ? `Khóa tài khoản "${user.username}"?` : `Mở khóa tài khoản "${user.username}"?`)) return;
     try {
       await api.updateUser(user.id, { is_active: user.is_active ? 0 : 1 });
       loadUsers();
@@ -1238,6 +1240,7 @@ function AdsTab() {
   };
 
   const handleToggleActive = async (ad: Ad) => {
+    if (!confirm(ad.is_active ? 'Ẩn quảng cáo này?' : 'Hiện quảng cáo này?')) return;
     try {
       await api.updateAdvertisement(ad.id, { is_active: ad.is_active ? 0 : 1 });
       await loadAds();

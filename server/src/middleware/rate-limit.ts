@@ -146,3 +146,11 @@ export const ticketPrintLimiter = createRateLimiter({
   message: 'In phiếu quá nhanh. Vui lòng chờ một chút rồi thử lại.',
   keys: req => [`ip:${clientIp(req)}`],
 });
+
+/** Public queue reads (TV/kiosk/counter refresh): per IP. */
+export const publicReadLimiter = createRateLimiter({
+  windowMs: envInt('PUBLIC_READ_RATE_WINDOW_MS', 60 * 1000),
+  max: envInt('PUBLIC_READ_RATE_MAX_PER_IP', 300),
+  message: 'Yêu cầu quá nhanh. Vui lòng thử lại sau.',
+  keys: req => [`ip:${clientIp(req)}`],
+});

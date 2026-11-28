@@ -6,6 +6,14 @@ import { ticketCreateLimiter, ticketPrintLimiter } from '../middleware/rate-limi
 import { broadcast } from '../socket.js';
 import { handleCreateTicket } from './ticket-create.js';
 import { getTicketPrintPng } from '../services/ticket-print.db.js';
+import { createKeyedLimiter, envInt } from '../utils/throttle.js';
+
+// Relay prints per print station, independent of the requesting IP, so anonymous
+// LAN clients cannot run a station's paper out (anonymous tablets are by design).
+const relayAllowed = createKeyedLimiter({
+  windowMs: envInt('RELAY_RATE_WINDOW_MS', 60 * 1000),
+  max: envInt('RELAY_RATE_MAX_PER_STATION', 20),
+});
 
 const router = Router();
 
@@ -19,8 +27,9 @@ function toPosInt(v: unknown): number | undefined {
 router.post('/', ticketCreateLimiter, (req, res) => {
   const result = handleCreateTicket(req.body, {
     createTicket: ticketService.createTicket,
-    getQueueStatus: ticketService.getQueueStatus,
+    getQueueStatus: ticketService.getQueueStatusCached,
     broadcast,
+    allowRelay: (areaId, station) => relayAllowed(`${areaId}:${station}`),
   });
   res.status(result.status).json(result.body);
 });

@@ -79,3 +79,23 @@ test('waiting_count failure after creation still returns 201', () => {
     console.error = orig;
   }
 });
+
+test('createTicket error with status (queue full) → that status', () => {
+  const { deps } = setup();
+  deps.createTicket = () => { throw Object.assign(new Error('Hàng chờ đã đầy'), { status: 429 }); };
+  const r = handleCreateTicket({ service_type_id: 1 }, deps);
+  assert.equal(r.status, 429);
+  assert.deepEqual(r.body, { error: 'Hàng chờ đã đầy' });
+});
+
+test('relay throttled for the station → ticket still created, no ticket:print', () => {
+  const { calls, deps } = setup();
+  const seen: Array<[number, string]> = [];
+  const r = handleCreateTicket({ service_type_id: 1, print_station: 'PC-1' }, {
+    ...deps,
+    allowRelay: (areaId, station) => { seen.push([areaId, station]); return false; },
+  });
+  assert.equal(r.status, 201);
+  assert.deepEqual(seen, [[7, 'pc-1']]);
+  assert.deepEqual(calls.events.map((e) => e[1]), ['ticket:created']);
+});

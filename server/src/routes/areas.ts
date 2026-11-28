@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import * as areaService from '../services/area.service.js';
-import { getQueueStatus } from '../services/ticket.service.js';
+import { getQueueStatusCached } from '../services/ticket.service.js';
 import { authenticate, requireAdmin } from '../middleware/auth.js';
+import { publicReadLimiter } from '../middleware/rate-limit.js';
+import { toPosInt } from './ticket-create.js';
 
 const router = Router();
 
@@ -12,12 +14,14 @@ router.get('/', (_req, res) => {
 });
 
 // Public: get queue status for an area
-router.get('/:id/queue', (req, res) => {
+router.get('/:id/queue', publicReadLimiter, (req, res) => {
+  const id = toPosInt(req.params.id);
+  if (!id) { res.status(400).json({ error: 'Khu vực không hợp lệ' }); return; }
   try {
-    const status = getQueueStatus(Number(req.params.id));
-    res.json(status);
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
+    res.json(getQueueStatusCached(id));
+  } catch (err) {
+    console.error('Queue status failed:', err);
+    res.status(500).json({ error: 'Không lấy được hàng chờ' });
   }
 });
 

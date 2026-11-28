@@ -36,6 +36,13 @@ const app = express();
 app.disable('x-powered-by');
 const server = createServer(app);
 
+// No page of this server is meant to be framed by another site (clickjacking).
+app.use((_req, res, next) => {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  next();
+});
+
 // Middleware
 app.use(corsMiddleware);
 app.use('/api', rejectForeignOrigin);
@@ -61,7 +68,7 @@ app.get('/', (_req, res) => {
 // Uploaded images: never sniffed, never executed as a document
 app.use('/uploads', (_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; sandbox; frame-ancestors 'none'");
   next();
 });
 

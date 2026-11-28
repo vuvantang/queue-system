@@ -9,7 +9,10 @@ import { checkForUpdates } from './updater';
 import { isMobile } from './platform';
 import {
   getServerUrl,
+  getSavedServerUrl,
+  normalizeServerUrl,
   setServerUrl,
+  verifyOperatorAt,
   hasSavedServerUrl,
   verifyOperator,
   ApiError,
@@ -23,6 +26,7 @@ import {
 } from './api';
 import { printTicket } from './print';
 import { normalizeStation, stationFromHostname, RelayFilter } from './print-relay';
+import { serversToVerify } from './server-binding';
 import type { Socket } from 'socket.io-client';
 
 let socket: Socket | null = null;
@@ -216,7 +220,15 @@ async function init() {
       await startKiosk();
       return;
     } catch {
-      log.warn('Server unreachable, returning to login');
+      // Keep the saved binding and retry instead of leaving an editable setup
+      // screen on a public device: changing the server needs operator credentials
+      // that the currently bound server accepts.
+      log.warn('Server unreachable, retrying');
+      loginServerUrl.value = getServerUrl();
+      showScreen('login');
+      showError('Mất kết nối server, đang thử kết nối lại...');
+      scheduleReconnect(savedAreaId);
+      return;
     }
   }
 
@@ -224,14 +236,30 @@ async function init() {
   showScreen('login');
 }
 
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleReconnect(areaId: number, delayMs = 5000) {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    // Stop if an operator took over (logged in / changed area) meanwhile.
+    if (Number(localStorage.getItem('kiosk_area_id')) !== areaId || currentAreaId !== null) return;
+    try {
+      await getSettings();
+      currentAreaId = areaId;
+      hideError();
+      log.info('Server reachable again, session restored for area ' + areaId);
+      await startKiosk();
+    } catch {
+      scheduleReconnect(areaId, Math.min(delayMs * 2, 30000));
+    }
+  }, delayMs);
+}
+
 // ─── Login ───
 
 loginBtn.addEventListener('click', handleLogin);
 loginPassword.addEventListener('keyup', (e) => { if (e.key === 'Enter') handleLogin(); });
-
-loginServerUrl.addEventListener('change', () => {
-  setServerUrl(loginServerUrl.value);
-});
 
 const INVALID_SERVER_URL_MSG = 'Địa chỉ server không hợp lệ (cần http:// hoặc https://)';
 
@@ -253,7 +281,8 @@ async function handleLogin() {
     return;
   }
 
-  if (!setServerUrl(url)) {
+  const candidate = normalizeServerUrl(url);
+  if (!candidate) {
     showError(INVALID_SERVER_URL_MSG);
     loginBtn.classList.remove('loading');
     loginBtn.removeAttribute('disabled');
@@ -263,7 +292,21 @@ async function handleLogin() {
 
   try {
     log.info('Login attempt: ' + username);
-    await verifyOperator(username, password);
+    // Bind to the candidate only after every required server accepted the operator.
+    const saved = getSavedServerUrl();
+    for (const base of serversToVerify(saved, candidate)) {
+      try {
+        await verifyOperatorAt(base, username, password);
+      } catch (err) {
+        if (saved && base === saved && candidate !== saved) {
+          throw new ApiError(`Đổi server cần đăng nhập được trên server hiện tại (${saved}): ${(err as Error).message}`,
+            err instanceof ApiError ? err.status : 0);
+        }
+        throw err;
+      }
+    }
+    setServerUrl(candidate);
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     log.info('Login successful');
     localStorage.setItem('kiosk_username', username);
     loginPassword.value = '';

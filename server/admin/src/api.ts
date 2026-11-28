@@ -239,17 +239,13 @@ export async function resetTicketTemplate(): Promise<void> {
   await apiFetch('/ticket-template', { method: 'DELETE' });
 }
 
-let previewUrl: string | null = null;
-
+/** Returns an object URL for the PNG; the caller owns it and must revoke it. */
 export async function previewTicketTemplate(
   template: string,
 ): Promise<{ ok: true; url: string } | { ok: false; errors: TemplateError[] }> {
   const res = await authFetch('/ticket-template/preview', { method: 'POST', body: JSON.stringify({ template }) });
   if (res.ok) {
-    const url = URL.createObjectURL(await res.blob());
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = url;
-    return { ok: true, url };
+    return { ok: true, url: URL.createObjectURL(await res.blob()) };
   }
   const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
   if (Array.isArray(err.errors)) return { ok: false, errors: err.errors };

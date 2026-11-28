@@ -25,13 +25,31 @@ export default function TicketTemplateTab() {
   const [msg, setMsg] = useState('');
   const gutterRef = useRef<HTMLDivElement>(null);
   const reqId = useRef(0);
+  const lastPreviewed = useRef<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Invalidate in-flight previews and pending flash on unmount
+  useEffect(() => () => {
+    reqId.current++;
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+  }, []);
+
+  // Revoke the displayed blob URL when replaced and on unmount
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   const runPreview = useCallback(async (template: string) => {
     const id = ++reqId.current;
+    lastPreviewed.current = template;
     setRendering(true);
     try {
       const res = await api.previewTicketTemplate(template);
-      if (id !== reqId.current) return;
+      if (id !== reqId.current) {
+        if (res.ok) URL.revokeObjectURL(res.url);
+        return;
+      }
       if (res.ok) {
         setPreviewUrl(res.url);
         setErrors([]);
@@ -66,14 +84,15 @@ export default function TicketTemplateTab() {
 
   // Debounced live preview while typing
   useEffect(() => {
-    if (loading || loadError) return;
+    if (loading || loadError || text === lastPreviewed.current) return;
     const t = setTimeout(() => runPreview(text), PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [text, loading, loadError, runPreview]);
 
   const flash = (m: string) => {
     setMsg(m);
-    setTimeout(() => setMsg(''), 2500);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setMsg(''), 2500);
   };
 
   const dirty = text !== saved;
@@ -131,7 +150,7 @@ export default function TicketTemplateTab() {
                   aria-hidden
                   style={{
                     overflow: 'hidden', whiteSpace: 'pre', textAlign: 'right', userSelect: 'none',
-                    padding: '8px 8px 8px 12px', background: 'var(--gray-3)', color: 'var(--gray-10)',
+                    padding: '8px 8px 24px 12px', background: 'var(--gray-3)', color: 'var(--gray-10)',
                     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 13, lineHeight: '20px',
                   }}
                 >{gutter}</div>
@@ -193,7 +212,7 @@ export default function TicketTemplateTab() {
                 <img
                   src={previewUrl}
                   alt="Xem trước phiếu in"
-                  style={{ maxWidth: '100%', height: 'auto', opacity: hasErrors || rendering ? 0.4 : 1, transition: 'opacity 0.15s' }}
+                  style={{ maxWidth: '100%', height: 'auto', opacity: hasErrors ? 0.4 : 1, transition: 'opacity 0.15s' }}
                 />
               ) : (
                 <Text size="2" color="gray">{rendering ? 'Đang dựng...' : 'Chưa có ảnh xem trước'}</Text>

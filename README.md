@@ -4,75 +4,136 @@ Hệ thống quản lý hàng đợi (lấy số - gọi số) tương tự ngâ
 
 ## Tổng quan hệ thống
 
-Hệ thống gồm 4 thành phần chính:
+Hệ thống gồm các thành phần chính:
 
 | Thành phần | Mô tả | Công nghệ |
 |------------|-------|-----------|
-| **Server** | API + WebSocket + Cơ sở dữ liệu + TV Display + Admin Panel | Node.js, Express, Socket.IO, SQLite |
-| **Kiosk** | Ứng dụng cho khách hàng lấy số | Tauri v2 (Rust + TypeScript) |
+| **Server** | API + WebSocket + Cơ sở dữ liệu + TV Display + Admin Panel + render mẫu phiếu in | Node.js 26, Express, Socket.IO, SQLite, Typst |
+| **Kiosk (PC)** | Ứng dụng lấy số trên máy tính; in phiếu, đọc số, có thể làm **trạm in** cho tablet | Tauri v2 (Rust + TypeScript) |
+| **Kiosk (tablet)** | Cùng ứng dụng Kiosk build cho Android: chỉ giao diện lấy số, phiếu in ở trạm in PC | Tauri v2 (Android) |
 | **Counter** | Ứng dụng cho nhân viên gọi số | Tauri v2 (Rust + TypeScript) |
 | **TV Display** | Màn hình hiển thị số thứ tự | Web (HTML/CSS/JS, chạy trên trình duyệt) |
 
 ## Sơ đồ thiết bị
 
-```
-                    +--------------------------+
-                    |   Máy tính chạy Server    |
-                    |   (Docker / Node.js)      |
-                    +----+------+------+--------+
-                         |      |      |
-              +----------+      |      +----------+
-              |                 |                  |
-    +---------v-------+ +------v--------+ +-------v---------+
-    | Máy tính A      | | Máy tính B    | | Máy tính Kiosk  |
-    | (Gọi số)        | | (Gọi số)      | | (Lấy số)        |
-    | Counter App     | | Counter App   | | Kiosk App       |
-    +-----------------+ +---------------+ +---+-----+-------+
-                                              |     |
-                              +---------------+     +--------+
-                              |               |              |
-                    +---------v---+ +---------v----+ +-------v-------+
-                    | Máy in nhiệt| | Hệ thống    | | Tivi hiển thị |
-                    | (In phiếu)  | | âm thanh     | | (Số thứ tự)   |
-                    +-------------+ +--------------+ +---------------+
-```
+```mermaid
+flowchart TB
+    subgraph LAN["Mạng nội bộ (LAN)"]
+        Server["Máy chủ<br/>Docker / Node.js 26<br/>API · Socket.IO · SQLite<br/>Admin · TV · render phiếu Typst"]
 
-*Sơ đồ chi tiết có hình ảnh minh hoạ: xem file [docs/system-diagram.svg](docs/system-diagram.svg)*
+        subgraph Quay["Quầy tiếp dân"]
+            CounterA["Máy tính A<br/>Counter App"]
+            CounterB["Máy tính B<br/>Counter App"]
+        end
+
+        subgraph Sanh["Sảnh lấy số"]
+            KioskPC["Máy tính Kiosk<br/>Kiosk App (trạm in)"]
+            Tablet["Máy tính bảng Android<br/>Kiosk App (chỉ giao diện)"]
+            Printer["Máy in nhiệt ESC/POS<br/>USB (driver Windows) hoặc LAN :9100"]
+            Speaker["Loa<br/>chuông + giọng đọc tiếng Việt"]
+        end
+
+        TV["Tivi hiển thị<br/>trình duyệt /tv hoặc màn hình phụ của Kiosk"]
+        Admin["Trình duyệt quản trị<br/>/admin"]
+    end
+
+    CounterA <--> Server
+    CounterB <--> Server
+    KioskPC <--> Server
+    Tablet <--> Server
+    TV <--> Server
+    Admin <--> Server
+    KioskPC --> Printer
+    KioskPC --> Speaker
+```
 
 ## Sơ đồ hoạt động
 
-```
-  +-------------+     POST /api/tickets     +-------------+     Socket.IO      +-------------+
-  |   Khách     | ------------------------> |   Server    | -----------------> |   TV + Loa  |
-  |   lấy số    |                           |   xử lý    |                    |   cập nhật  |
-  |   (Kiosk)   |     Nhận phiếu A001      |   tạo số    |   ticket:created   |   danh sách |
-  +-------------+                           +-------------+                    +-------------+
-                                                  |
-        Khách chờ...                              |
-                                                  |
-  +-------------+     POST /call-next       +-----v-------+     Socket.IO      +-------------+
-  |  Nhân viên  | ------------------------> |   Server    | -----------------> |  TV overlay |
-  |  gọi số     |                           |   phát      |                    |  + Giọng nói|
-  |  (Counter)  |     ticket:called         |   thông báo |   "Mời số A001    |  thông báo  |
-  +------+------+                           +-------------+    đến Quầy 1"     +-------------+
-         |
-         |  Hoàn thành / Bỏ qua
-         |  POST /complete hoặc /skip
-         |
-         +----> Gọi số tiếp theo...
+### Lấy số và in phiếu
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dan as Người dân
+    participant Tab as Tablet / Kiosk PC
+    participant S as Server
+    participant PC as Kiosk PC (trạm in)
+    participant P as Máy in nhiệt
+    participant TV as TV Display
+
+    Dan->>Tab: Chạm chọn dịch vụ
+    Tab->>S: POST /api/tickets {service_type_id, print_station?}
+    S-->>Tab: Vé "003" (số 3 chữ số, đánh chung theo khu vực)
+    S--)TV: ticket:created (room area:id)
+    alt Lấy số trên tablet (có print_station)
+        S--)PC: ticket:print {ticket, print_station, waiting_count}
+        Note over PC: Chỉ trạm có mã khớp in,<br/>mỗi vé in một lần
+    else Lấy số trên Kiosk PC
+        Note over Tab,PC: Kiosk PC tự in vé của mình
+    end
+    PC->>S: GET /api/tickets/:id/print.png
+    S-->>PC: PNG 1-bit 576 px (render từ mẫu Typst)
+    PC->>P: Lệnh ESC/POS ảnh (GS v 0) qua USB hoặc LAN :9100
+    opt Không lấy được ảnh / máy in lỗi
+        PC->>P: In phiếu chữ thường (dự phòng)
+    end
 ```
 
-*Sơ đồ chi tiết: xem file [docs/flow-diagram.svg](docs/flow-diagram.svg)*
+### Gọi số
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor NV as Nhân viên
+    participant C as Counter App
+    participant S as Server
+    participant TV as TV Display
+    participant PC as Kiosk PC
+
+    NV->>C: Bấm "Gọi số tiếp"
+    C->>S: POST /api/tickets/call-next {counter_id} (JWT)
+    S--)TV: ticket:called
+    S--)PC: ticket:called
+    TV->>TV: Hiện overlay "Mời số 003, đến Quầy 1"
+    PC->>PC: Chuông + đọc số bằng giọng tiếng Việt
+    NV->>C: Hoàn thành / Bỏ qua / Gọi lại
+    C->>S: POST /api/tickets/:id/complete · /skip · /recall
+    S--)TV: ticket:completed · ticket:skipped · ticket:recalled
+```
+
+### Soạn mẫu phiếu in (Admin)
+
+```mermaid
+sequenceDiagram
+    actor A as Quản trị viên
+    participant UI as Admin (tab Mẫu phiếu in)
+    participant S as Server
+    participant R as Tiến trình render Typst (sandbox)
+
+    A->>UI: Sửa code Typst
+    UI->>S: POST /api/ticket-template/preview (sau 0,6 s ngừng gõ)
+    S->>R: Mẫu + dữ liệu mẫu (003, dịch vụ thật, giờ hiện tại)
+    R-->>S: PNG 1-bit 576 px hoặc lỗi kèm dòng/cột
+    S-->>UI: Ảnh xem trước = đúng ảnh máy in nhận
+    A->>UI: Lưu
+    UI->>S: PUT /api/ticket-template (render thử, lỗi thì không lưu)
+```
 
 ## Tính năng chính
 
 ### Kiosk (Lấy số)
 - Chọn loại dịch vụ (A, B, C, D...)
-- In phiếu qua máy in nhiệt
+- In phiếu bằng ảnh render từ mẫu Typst (tiếng Việt có dấu, logo) qua máy in nhiệt ESC/POS: máy in Windows (USB, có driver) hoặc máy in mạng (IP, cổng 9100); tự quay về phiếu chữ thường nếu lỗi
 - Hiển thị số người đang chờ
 - Tự động phát hiện màn hình phụ để mở TV Display
 - Phát âm thanh thông báo khi gọi số (TTS tiếng Việt)
 - Tự động khởi động cùng hệ điều hành
+- **Trạm in cho tablet**: bật "In phiếu cho tablet" và đặt "Mã trạm in"; PC in các phiếu do tablet cùng khu vực lấy
+
+### Kiosk trên máy tính bảng (Android)
+- Chỉ giao diện lấy số, toàn màn hình (ẩn thanh hệ thống, chặn phím Back), luôn sáng màn hình
+- Không in, không phát âm thanh; nhập "In tại trạm" để phiếu in ở PC trạm in (cùng khu vực)
+- Build: `cd apps/kiosk && npx tauri android build --apk`
 
 ### Counter (Gọi số)
 - Chế độ đơn dịch vụ: gọi số theo từng loại
@@ -90,6 +151,7 @@ Hệ thống gồm 4 thành phần chính:
 - Quản lý khu vực, loại dịch vụ, quầy phục vụ
 - Quản lý tài khoản nhân viên
 - Cấu hình tên tổ chức, logo
+- **Mẫu phiếu in**: soạn code Typst, xem trước tức thì (đúng ảnh máy in nhận), báo lỗi theo dòng, khôi phục mẫu mặc định. Biến có sẵn: `d.ticket`, `d.service`, `d.area`, `d.org`, `d.date`, `d.time`, `d.waiting`, `d.logo`
 - Báo cáo thống kê theo ngày, loại dịch vụ, quầy, giờ
 
 ## Cài đặt
@@ -189,6 +251,8 @@ Server chạy tại: `http://localhost:3000`
 | `JWT_SECRET` | Khoá ký JWT, chuỗi ngẫu nhiên **>= 32 ký tự**. Nên đặt cố định khi triển khai. Nếu không đặt, server tự sinh một secret ngẫu nhiên và lưu vào `data/.jwt-secret` (Docker: `/app/data/.jwt-secret`) để dùng lại ở các lần khởi động sau — cần giữ volume `data`. |
 | `ALLOWED_ORIGINS` | (Tuỳ chọn) Danh sách origin CORS bổ sung, phân tách bằng dấu phẩy. Mặc định đã cho phép các ứng dụng Tauri (Kiosk, Counter) và chính server. |
 | `PORT` | Cổng HTTP (mặc định `3000`). |
+| `TZ` | Múi giờ dùng cho reset số hằng ngày và giờ in trên phiếu. Image Docker mặc định `Asia/Ho_Chi_Minh`. |
+| `PRINT_RATE_MAX_PER_IP` / `PRINT_RATE_WINDOW_MS` | (Tuỳ chọn) Giới hạn tần suất `GET /api/tickets/:id/print.png` (mặc định 120 lần/phút/IP). |
 
 ### Cài đặt Kiosk và Counter
 
@@ -227,7 +291,7 @@ Chọn khu vực cần hiển thị. Nhấn F11 để xem toàn màn hình.
 
 1. Khách hàng nhìn màn hình Kiosk
 2. Chọn loại dịch vụ cần làm (ví dụ: "Đăng ký xe")
-3. Máy in in phiếu với số thứ tự (ví dụ: B003)
+3. Máy in in phiếu với số thứ tự (ví dụ: 003 — số đánh chung cho mọi dịch vụ trong khu vực, reset mỗi ngày)
 4. Ngồi chờ đến khi được gọi
 
 ### 4. Sử dụng Counter (Nhân viên)
@@ -242,7 +306,7 @@ Chọn khu vực cần hiển thị. Nhấn F11 để xem toàn màn hình.
 ### 5. TV Display
 
 - Tự động cập nhật khi có số mới hoặc gọi số
-- Hiển thị thông báo lớn khi gọi: "Mời số A001, đến Quầy 1"
+- Hiển thị thông báo lớn khi gọi: "Mời số 003, đến Quầy 1"
 - Có thể tùy chỉnh mẫu thông báo trong admin (cài đặt khu vực)
 
 ## API Endpoints
@@ -251,7 +315,8 @@ Chọn khu vực cần hiển thị. Nhấn F11 để xem toàn màn hình.
 
 | Method | Endpoint | Mô tả |
 |--------|----------|-------|
-| POST | `/api/tickets` | Tạo số mới (Kiosk) |
+| POST | `/api/tickets` | Tạo số mới (Kiosk/tablet; tuỳ chọn `print_station` để chuyển lệnh in tới trạm in) |
+| GET | `/api/tickets/:id/print.png` | Ảnh phiếu in (PNG 1-bit 576 px) của vé trong ngày, render từ mẫu Typst |
 | GET | `/api/areas` | Danh sách khu vực |
 | GET | `/api/areas/:id/queue` | Trạng thái hàng đợi |
 | GET | `/api/areas/:id/service-types` | Loại dịch vụ theo khu vực |
@@ -276,9 +341,12 @@ Chọn khu vực cần hiển thị. Nhấn F11 để xem toàn màn hình.
 | POST/PUT/DELETE | `/api/counters` | Quản lý quầy |
 | POST/PUT/DELETE | `/api/users` | Quản lý người dùng |
 | PUT | `/api/settings` | Cập nhật cài đặt |
-| POST | `/api/settings/logo` | Upload logo |
+| POST/DELETE | `/api/settings/logo` | Upload / xoá logo |
+| GET/PUT/DELETE | `/api/ticket-template` | Xem / lưu (kiểm tra trước khi lưu) / khôi phục mẫu phiếu in |
+| POST | `/api/ticket-template/preview` | Xem trước mẫu phiếu (trả PNG hoặc lỗi kèm dòng/cột) |
+| GET/POST/PUT/DELETE | `/api/advertisements` | Quảng cáo trên TV |
 | GET | `/api/reports/stats` | Báo cáo thống kê |
-| POST | `/api/tickets/reset` | Reset hàng đợi |
+| POST | `/api/tickets/reset`, `/api/tickets/reset/:areaId` | Reset hàng đợi (tất cả / một khu vực) |
 
 ### Socket.IO Events
 
@@ -287,6 +355,7 @@ Chọn khu vực cần hiển thị. Nhấn F11 để xem toàn màn hình.
 | `join:area` | Client → Server | Tham gia room khu vực |
 | `queue:status` | Server → Client | Trạng thái hàng đợi |
 | `ticket:created` | Server → Client | Số mới được tạo |
+| `ticket:print` | Server → Client | Lệnh in cho trạm in `{ticket, print_station, waiting_count}` (vé lấy trên tablet) |
 | `ticket:called` | Server → Client | Số được gọi |
 | `ticket:recalled` | Server → Client | Gọi lại |
 | `ticket:completed` | Server → Client | Hoàn thành |
@@ -326,17 +395,21 @@ bamso/
 │   │   ├── db.ts               # Database schema
 │   │   ├── socket.ts           # Socket.IO
 │   │   ├── routes/             # API endpoints
-│   │   └── services/           # Business logic
-│   ├── public/                 # Static files (TV, Admin)
+│   │   ├── services/           # Business logic
+│   │   │   └── ticket-render/  # Render mẫu phiếu Typst (tiến trình con, sandbox)
+│   │   └── templates/          # Mẫu phiếu mặc định
+│   ├── admin/                  # Mã nguồn Admin Panel (React + Radix UI)
+│   ├── fonts/                  # Font Be Vietnam Pro (TTF) cho render phiếu
+│   ├── public/                 # Static files (TV, Admin đã build)
 │   └── Dockerfile
 ├── apps/
-│   ├── kiosk/                  # Ứng dụng lấy số
+│   ├── kiosk/                  # Ứng dụng lấy số (Windows/macOS + Android tablet)
 │   │   ├── src/                # Frontend TypeScript
-│   │   └── src-tauri/          # Rust backend
+│   │   └── src-tauri/          # Rust backend (in ESC/POS, TTS), gen/android
 │   └── counter/                # Ứng dụng gọi số
 │       ├── src/
 │       └── src-tauri/
-├── docs/                       # Sơ đồ hệ thống
+├── docs/                       # Thiết kế & kế hoạch (docs/superpowers)
 ├── .github/workflows/          # CI/CD
 └── package.json                # Monorepo workspace
 ```
@@ -369,7 +442,9 @@ bamso/
 | Database | SQLite (better-sqlite3), WAL mode |
 | Real-time | Socket.IO 4 |
 | Desktop Apps | Tauri 2 (Rust + TypeScript + Vite) |
-| Frontend | Vanilla TypeScript + HTML/CSS |
+| Frontend | Vanilla TypeScript + HTML/CSS (Kiosk, Counter, TV); React + Radix UI (Admin) |
+| Phiếu in | Typst (typst-ts-node-compiler) → resvg → PNG 1-bit → ESC/POS |
+| Mobile | Tauri 2 Android (Kiosk tablet) |
 | Auth | JWT (24h), bcryptjs |
 | Deployment | Docker (Alpine), GitHub Actions |
 | Auto-Update | Tauri Plugin Updater + GitHub Releases |

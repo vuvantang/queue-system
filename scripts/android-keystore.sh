@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Tạo keystore ký APK Kiosk (tablet) và in 4 GitHub Secrets.
-# Dùng: scripts/android-keystore.sh [out-dir]
+# Dùng: scripts/android-keystore.sh [out-dir]   (mặc định: $HOME/.bamso-keys)
 # Mật khẩu: biến môi trường KEYSTORE_PASSWORD, hoặc nhập khi được hỏi.
 # Alias: KEY_ALIAS (mặc định bamso-kiosk).
 set -euo pipefail
 
-OUT_DIR="${1:-.}"
+OUT_DIR="${1:-$HOME/.bamso-keys}"
 ALIAS="${KEY_ALIAS:-bamso-kiosk}"
 
 if ! command -v keytool >/dev/null 2>&1; then
@@ -13,8 +13,14 @@ if ! command -v keytool >/dev/null 2>&1; then
   exit 1
 fi
 
-mkdir -p "$OUT_DIR"
+if [ ! -d "$OUT_DIR" ]; then
+  (umask 077 && mkdir -p "$OUT_DIR")
+fi
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+if git -C "$OUT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "Lỗi: $OUT_DIR nằm trong một git worktree; chọn thư mục ngoài repo (tránh commit nhầm keystore)." >&2
+  exit 1
+fi
 KEYSTORE="$OUT_DIR/bamso-kiosk.jks"
 
 if [ -e "$KEYSTORE" ]; then
@@ -37,13 +43,14 @@ if [ "${#KEYSTORE_PASSWORD}" -lt 6 ]; then
   exit 1
 fi
 
+export KEYSTORE_PASSWORD
 keytool -genkeypair -v \
   -keystore "$KEYSTORE" \
   -alias "$ALIAS" \
   -keyalg RSA -keysize 4096 -validity 10950 \
   -dname "CN=Bamso Kiosk" \
-  -storepass "$KEYSTORE_PASSWORD" \
-  -keypass "$KEYSTORE_PASSWORD" >&2
+  -storepass:env KEYSTORE_PASSWORD \
+  -keypass:env KEYSTORE_PASSWORD >&2
 
 echo >&2
 echo "Đã tạo keystore: $KEYSTORE" >&2
